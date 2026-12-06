@@ -160,7 +160,7 @@ case "${cmd}" in
     fi
     qemu=(qemu-system-x86_64
       -name "atala-${name}"
-      -machine q35,accel=kvm
+      -machine "q35,accel=kvm"
       -cpu host
       -m "${memory}"
       -smp "${cpus}"
@@ -169,7 +169,7 @@ case "${cmd}" in
       -serial mon:stdio
       -drive "file=${disk},if=virtio,format=qcow2"
       "${nic[@]}"
-      -sandbox on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny)
+      -sandbox "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny")
     printf '%q ' "${qemu[@]}"
     printf '\n'
     ;;

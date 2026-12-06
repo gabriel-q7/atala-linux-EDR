@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
+# Variables defined here are consumed by the scripts that source this file.
+# shellcheck disable=SC2034
 #
 # Atala Linux automation: resolution of shell tooling (ShellCheck, shfmt).
 # Sourced by lint.sh and format.sh. Requires lib.sh to be sourced first.

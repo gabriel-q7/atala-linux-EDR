@@ -33,16 +33,15 @@ Exit codes:
 EOF
 }
 
-while (($# > 0)); do
-  case "$1" in
-    -h | --help)
-      usage
-      exit "${EXIT_OK}"
-      ;;
-    *) usage_error "Unknown argument: $1" ;;
-  esac
-  shift
-done
+(($# <= 1)) || usage_error "Too many arguments"
+case "${1:-}" in
+  "") ;;
+  -h | --help)
+    usage
+    exit "${EXIT_OK}"
+    ;;
+  *) usage_error "Unknown argument: $1" ;;
+esac
 
 cd "${ATALA_ROOT}"
 failures=0

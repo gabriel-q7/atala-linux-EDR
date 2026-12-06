@@ -22,16 +22,15 @@ Exit codes:
 EOF
 }
 
-while (($# > 0)); do
-  case "$1" in
-    -h | --help)
-      usage
-      exit "${EXIT_OK}"
-      ;;
-    *) usage_error "Unknown argument: $1" ;;
-  esac
-  shift
-done
+(($# <= 1)) || usage_error "Too many arguments"
+case "${1:-}" in
+  "") ;;
+  -h | --help)
+    usage
+    exit "${EXIT_OK}"
+    ;;
+  *) usage_error "Unknown argument: $1" ;;
+esac
 
 if ! have jq; then
   die "${EXIT_MISSING_DEP}" "jq is required by Atala automation. Install it with your package manager (e.g. 'pacman -S jq', 'apt install jq', 'dnf install jq')."

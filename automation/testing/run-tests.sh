@@ -129,7 +129,10 @@ run_automation() {
 }
 
 for s in "${suites[@]}"; do
-  "run_${s}"
+  case "${s}" in
+    unit) run_unit ;;
+    automation) run_automation ;;
+  esac
 done
 
 results_json="$(jq -Rn '[inputs | split("\t") | {suite: .[0], test: .[1], expected: "pass", actual: .[2],
