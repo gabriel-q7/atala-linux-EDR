@@ -11,13 +11,12 @@ and notify the user:
 Observe → Collect → Normalize → Analyze → Alert
 ```
 
-> **Project status: Phase 2 (runtime event collection), kernel path not yet
-> validated.**
+> **Project status: Phase 2 (runtime event collection).**
 > Atala takes on-demand, read-only inventories (Phase 1). Phase 2 adds an
 > eBPF sensor for process exec/exit and TCP connect/listen events, an
-> unprivileged collector and `atala events`. The user-space parts are built
-> and tested; the eBPF programs compile but have **not been linked or loaded
-> yet** (see [ADR 0006](adr/0006-sensor-design.md)). There is no detection
+> unprivileged collector and `atala events`. The sensor has been validated in
+> a KVM guest on kernel 6.12 only; other kernels are untested
+> (see [ADR 0006](adr/0006-sensor-design.md)). There is no detection
 > engine and no alerting. `atala status` says what is active.
 > Atala does not, and will never claim to, detect every threat or provide
 > complete protection.
@@ -46,7 +45,7 @@ Observe → Collect → Normalize → Analyze → Alert
 | On-demand inventory: processes, users, groups, systemd units, packages, sockets, sensitive files | Implemented (Phase 1) |
 | SQLite snapshots with baseline and retention | Implemented (Phase 1) |
 | Sensor kernel capability probe (`atala-sensor probe`), checked as root in a KVM guest | Implemented (Phase 2) |
-| eBPF sensor (exec, fork lineage, exit, TCP connect/listen), collector, event storage | Implemented (Phase 2); kernel load path unvalidated |
+| eBPF sensor (exec, fork lineage, exit, TCP connect/listen), collector, event storage | Implemented (Phase 2); validated in a KVM guest on kernel 6.12 |
 | `atala` CLI | `status`, `health`, `inventory`, `events`, `config validate`, `version`, `help` |
 | Persistence monitoring, detection, alerts | Planned (Phases 3–5) |
 

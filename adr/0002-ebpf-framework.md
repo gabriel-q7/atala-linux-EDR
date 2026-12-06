@@ -1,8 +1,9 @@
 # ADR 0002: eBPF framework
 
 - Status: **Provisional**. Phase 2 implements Aya 0.13 with Rust programs
-  (aya-ebpf 0.1) and no CO-RE ([ADR 0006](0006-sensor-design.md)); the
-  kernel load path and the C comparison are not validated yet
+  (aya-ebpf 0.1) and no CO-RE ([ADR 0006](0006-sensor-design.md)); loaded and
+  tested in a KVM guest on 6.12; other kernels and the C comparison are not
+  validated yet
 - Date: 2026-12-06
 - Deciders: project maintainer
 

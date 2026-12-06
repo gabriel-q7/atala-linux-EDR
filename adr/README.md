@@ -20,16 +20,15 @@ style with sections required by `check-repo.sh`:
 | ADR | Title | Status |
 |---|---|---|
 | [0001](0001-implementation-language.md) | Implementation language strategy | Provisional |
-| [0002](0002-ebpf-framework.md) | eBPF framework | Provisional (Aya + Rust programs implemented, kernel load unvalidated) |
+| [0002](0002-ebpf-framework.md) | eBPF framework | Provisional (Aya + Rust programs implemented; loaded on 6.12 only) |
 | [0003](0003-local-ipc.md) | Local IPC mechanism | Accepted for the sensor socket (Phase 2) |
 | [0004](0004-storage-engine.md) | Storage engine | Accepted (Phases 1–2) |
 | [0005](0005-on-demand-inventory.md) | On-demand inventory without a daemon (Phase 1) | Accepted (Phase 1) |
-| [0006](0006-sensor-design.md) | Sensor design for Phase 2 | Accepted (Phase 2; kernel load path unvalidated) |
+| [0006](0006-sensor-design.md) | Sensor design for Phase 2 | Accepted (Phase 2; validated on kernel 6.12) |
 
 SQLite (ADR 0004) is implemented and tested in Phases 1–2, and the Unix
 socket transport (ADR 0003) in Phase 2. The Aya loader and Rust eBPF
-programs (ADR 0002, 0006) compile, but the eBPF object has not been linked
-or loaded yet. Nothing has been benchmarked. Statements about ecosystems reflect public documentation and general
+programs (ADR 0002, 0006) pass a KVM test on kernel 6.12 only. Nothing has been benchmarked. Statements about ecosystems reflect public documentation and general
 engineering experience, not Atala measurements.
 
 ## Adding an ADR

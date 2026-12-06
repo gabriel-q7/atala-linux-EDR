@@ -3,10 +3,9 @@
 The kernel-facing component of Atala (Phase 2). Design and rationale:
 [ADR 0006](../adr/0006-sensor-design.md).
 
-**Status:** user space is implemented and tested; the eBPF programs compile
-(`cargo check` for `bpfel-unknown-none`) but have **not been linked or
-loaded yet**, because `bpf-linker` is not installed on the development host.
-The kernel capability probe has been checked as root in a KVM guest.
+**Status:** implemented; `make test-sensor-vm` passes in run mode in a KVM
+guest on kernel 6.12 (exec, fork lineage, exit, TCP connect, privilege drop,
+drop counters). Other kernels are untested.
 
 ## Layout
 

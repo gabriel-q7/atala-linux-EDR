@@ -6,7 +6,7 @@
 |---|---|---|---|
 | Unit | Logic in isolation (CLI parsing, schema, framing, decoding, normalization, collector with real Unix sockets, storage) | Host, `cargo test` | [Implemented] |
 | Automation | Behaviour of Bash automation (exit codes, JSON shape, privacy, manifests) | Host, unprivileged, temp dirs | [Implemented] |
-| Integration | Components together; anything touching the kernel (eBPF load/attach, IPC with real peers) | **KVM/QEMU VM** (`make test-sensor-vm`) | Probe mode [Implemented, passed]; run mode [Implemented, not yet run: needs the linked eBPF object] |
+| Integration | Components together; anything touching the kernel (eBPF load/attach, IPC with real peers) | **KVM/QEMU VM** (`make test-sensor-vm`) | [Implemented] Phase 2: probe and run mode passed on kernel 6.12 |
 | End-to-end | Install → run → synthetic activity → alert visible in CLI | VM | [Planned] Phase 4–5 |
 | Security | Privilege review, IPC fuzzing/peer checks, untrusted input handling, no-remediation guarantees | VM + host for static checks | [Planned] Phase 6 |
 | Performance | Idle CPU/RSS, footprint, event throughput and loss | VM and host | Tooling [Implemented]; runs [Planned] |

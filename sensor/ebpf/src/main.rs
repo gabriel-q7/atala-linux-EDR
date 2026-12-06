@@ -16,7 +16,8 @@
 #![no_main]
 
 use atala_sensor_common::{
-    AF_INET, AF_INET6, IPPROTO_TCP, PATH_LEN, RawEvent, config, flag, kind, source, tcp,
+    AF_INET, AF_INET6, IPPROTO_TCP, MAX_FIELD_OFFSET, PATH_LEN, RawEvent, config, flag, kind,
+    source, tcp,
 };
 use aya_ebpf::EbpfContext;
 use aya_ebpf::helpers::{
@@ -40,6 +41,13 @@ static CONFIG: Array<u64> = Array::with_max_entries(config::LEN, 0);
 #[inline(always)]
 fn cfg(index: u32) -> u64 {
     CONFIG.get(index).copied().unwrap_or(0)
+}
+
+/// Field offset from `CONFIG`, masked so the verifier can bound
+/// `ctx + offset` (user space guarantees offsets < MAX_FIELD_OFFSET).
+#[inline(always)]
+fn field_offset(index: u32) -> usize {
+    (cfg(index) & (MAX_FIELD_OFFSET - 1)) as usize
 }
 
 #[inline(always)]
@@ -101,7 +109,7 @@ fn emit_simple(k: u32, aux: u32) {
 
 #[tracepoint]
 pub fn atala_exec(ctx: TracePointContext) -> u32 {
-    let off = cfg(config::EXEC_FILENAME) as usize;
+    let off = field_offset(config::EXEC_FILENAME);
     if !enabled(source::EXEC) || off == 0 {
         return 0;
     }
@@ -134,7 +142,7 @@ pub fn atala_exec(ctx: TracePointContext) -> u32 {
 
 #[tracepoint]
 pub fn atala_fork(ctx: TracePointContext) -> u32 {
-    let off = cfg(config::FORK_CHILD_PID) as usize;
+    let off = field_offset(config::FORK_CHILD_PID);
     if !enabled(source::EXEC) || off == 0 {
         return 0;
     }
@@ -160,7 +168,7 @@ pub fn atala_exit(_ctx: TracePointContext) -> u32 {
 
 #[inline(always)]
 unsafe fn read_u16(ctx: &TracePointContext, index: u32) -> Option<u16> {
-    let off = cfg(index) as usize;
+    let off = field_offset(index);
     if off == 0 {
         return None;
     }
@@ -169,7 +177,7 @@ unsafe fn read_u16(ctx: &TracePointContext, index: u32) -> Option<u16> {
 
 #[inline(always)]
 unsafe fn read_i32(ctx: &TracePointContext, index: u32) -> Option<i32> {
-    let off = cfg(index) as usize;
+    let off = field_offset(index);
     if off == 0 {
         return None;
     }
@@ -202,7 +210,7 @@ unsafe fn try_inet_state(ctx: &TracePointContext) -> Option<()> {
             AF_INET6 => (config::NET_SADDR_V6, config::NET_DADDR_V6),
             _ => return None,
         };
-        let (s_off, d_off) = (cfg(s_idx) as usize, cfg(d_idx) as usize);
+        let (s_off, d_off) = (field_offset(s_idx), field_offset(d_idx));
         if s_off == 0 || d_off == 0 {
             return None;
         }

@@ -22,11 +22,11 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 
 | ID | Requirement | Phase |
 |---|---|---|
-| FR-EVT-1 | Observe process execution and termination through eBPF. | 2 — **[Implemented]**; kernel load path [Unvalidated]: eBPF object not yet linked (ADR 0006) |
-| FR-EVT-2 | Maintain parent-child process relationships. | 2 — **[Implemented]** (fork records + `/proc` fallback, unit-tested); kernel path [Unvalidated] |
-| FR-EVT-3 | Observe selected network events (e.g. outbound connect, listen). | 2 — **[Implemented]** (TCP connect attempts, listen); kernel path [Unvalidated] |
+| FR-EVT-1 | Observe process execution and termination through eBPF. | 2 — **[Implemented]** (VM test, kernel 6.12) |
+| FR-EVT-2 | Maintain parent-child process relationships. | 2 — **[Implemented]** (fork records + `/proc` fallback; VM test, kernel 6.12) |
+| FR-EVT-3 | Observe selected network events (e.g. outbound connect, listen). | 2 — **[Implemented]** (TCP connect attempts, listen; connect verified in VM, listen unit-tested only) |
 | FR-EVT-4 | Normalize observations into a versioned event schema. | 2 — **[Implemented]** (`atala.event/v1`) |
-| FR-EVT-5 | Report dropped or lost events with counters visible in the CLI. | 2 — **[Implemented]** (`atala events sessions`; ring-buffer counter kernel path [Unvalidated]) |
+| FR-EVT-5 | Report dropped or lost events with counters visible in the CLI. | 2 — **[Implemented]** (`atala events sessions`; ring-buffer counter read in VM, overflow not yet provoked) |
 | FR-EVT-6 | Discover kernel capabilities at start and report unavailable event sources. | 2 — **[Implemented]** (`atala-sensor probe`, `atala health`; validated as root in a KVM guest) |
 
 ### Persistence and integrity (Phase 3)
@@ -68,7 +68,7 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 | ID | Requirement | Status |
 |---|---|---|
 | NFR-SEC-1 | Read-only: no process termination, file modification, permission, account, service or firewall changes. | Policy; enforced by review and tests |
-| NFR-SEC-2 | Only the sensor process holds eBPF-related capabilities (`CAP_BPF`, `CAP_PERFMON`; others only if a kernel requires them). | [Implemented] in design: the sensor drops to `nobody` after attach; the collector and CLI run unprivileged. Privilege drop in a kernel [Unvalidated] |
+| NFR-SEC-2 | Only the sensor process holds eBPF-related capabilities (`CAP_BPF`, `CAP_PERFMON`; others only if a kernel requires them). | [Implemented] in design: the sensor drops to `nobody` after attach; the collector and CLI run unprivileged. Privilege drop verified in the VM test |
 | NFR-SEC-3 | IPC uses Unix domain sockets with peer-credential checks and a maximum message size. | [Implemented] for the sensor socket (ADR 0003, 0006; tests for wrong UID, oversized and malformed frames) |
 | NFR-SEC-4 | Event data is never interpreted as a command or passed to a shell. | Policy |
 | NFR-SEC-5 | No network-facing API. | Policy |

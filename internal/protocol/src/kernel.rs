@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use atala_sensor_common::{config, source};
+use atala_sensor_common::{MAX_FIELD_OFFSET, config, source};
 use serde::{Deserialize, Serialize};
 
 use crate::tracefs::{self, Format};
@@ -273,6 +273,12 @@ fn offset_of(f: &Format, name: &str, size: u32, data_loc: bool) -> Result<u64, S
     if field.offset == 0 {
         return Err(format!("field '{name}' at offset 0"));
     }
+    if u64::from(field.offset) + u64::from(field.size) > MAX_FIELD_OFFSET {
+        return Err(format!(
+            "field '{name}' at offset {} is beyond the supported {MAX_FIELD_OFFSET} bytes",
+            field.offset
+        ));
+    }
     Ok(u64::from(field.offset))
 }
 
@@ -395,6 +401,17 @@ mod tests {
         let p = plan(&Odd, &["network".into()]);
         assert!(p.enabled.is_empty());
         assert!(p.disabled[0].1.contains("unexpected layout"));
+
+        struct Far;
+        impl Formats for Far {
+            fn format(&self, _: &str, _: &str) -> Result<Format, String> {
+                Ok(parse_format(
+                    "\tfield:int oldstate;\toffset:2000;\tsize:4;\tsigned:1;",
+                ))
+            }
+        }
+        let p = plan(&Far, &["network".into()]);
+        assert!(p.disabled[0].1.contains("beyond the supported"));
     }
 
     #[test]

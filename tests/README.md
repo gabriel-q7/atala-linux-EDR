@@ -11,7 +11,7 @@ Test strategy: [docs/08-testing-strategy.md](../docs/08-testing-strategy.md).
 | `internal/protocol/src/**`, `sensor/rust/src/**` `#[cfg(test)]` | Event schema, framing (incl. pseudo-random input), raw decoding, normalization and lineage, tracefs parsing, kernel probe, sensor options and peer check | [Implemented] |
 | [integration/test-automation.sh](integration/test-automation.sh) | Behaviour tests of the automation scripts and end-to-end tests of the `atala` CLI with isolated `XDG_*` state (TAP output) | [Implemented] |
 | `unit/` | Cross-crate unit test helpers, if ever needed | [Planned] |
-| [automation/testing/test-sensor-vm.sh](../automation/testing/test-sensor-vm.sh) (`make test-sensor-vm`) | Sensor in a KVM guest: probe mode [Implemented, passed]; run mode [Implemented, not yet run: needs the linked eBPF object] | Phase 2 |
+| [automation/testing/test-sensor-vm.sh](../automation/testing/test-sensor-vm.sh) (`make test-sensor-vm`) | Sensor in a KVM guest: probe and run mode [Implemented, passed on kernel 6.12] | Phase 2 |
 | `e2e/` | Install → synthetic activity → alert | [Planned] Phase 4–5 |
 | `security/` | IPC peer/size checks, malformed input, privilege review scripts | [Planned] Phase 6 |
 | `performance/` | Benchmark scenarios driving `automation/benchmarking/` | [Planned] Phase 6 |

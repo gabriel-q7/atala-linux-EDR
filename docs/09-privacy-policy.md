@@ -3,8 +3,7 @@
 Atala monitors the computer of the person who installs it. That makes it a
 sensitive data collector by nature. This policy defines what it may and may
 not collect. On-demand inventory is **[Implemented]** (Phase 1); runtime
-event collection is **[Implemented]** in user space (Phase 2; the kernel load
-path is still unvalidated, ADR 0006). The policy applies to both.
+event collection is **[Implemented]** (Phase 2, ADR 0006). The policy applies to both.
 
 ## 9.1 Commitments
 

@@ -62,6 +62,11 @@ pub mod config {
     pub const LEN: u32 = 16;
 }
 
+/// Tracepoint field offsets must be below this value. The eBPF programs mask
+/// every offset with `MAX_FIELD_OFFSET - 1` so the verifier sees a bounded
+/// value (it rejects `ctx + unbounded`); user space refuses larger offsets.
+pub const MAX_FIELD_OFFSET: u64 = 1024;
+
 pub const COMM_LEN: usize = 16;
 /// Executable path bytes captured per exec; longer paths are truncated and
 /// flagged.

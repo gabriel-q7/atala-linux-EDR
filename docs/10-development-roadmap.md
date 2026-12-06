@@ -35,7 +35,7 @@ Not in Phase 1 (deliberately): baseline comparison/diff (Phase 3–4),
 periodic collection (Phase 3), Flatpak/Snap packages, NSS accounts beyond
 `/etc/passwd`, Unix domain sockets.
 
-## Phase 2 — Runtime event collection [Implemented; kernel path Unvalidated]
+## Phase 2 — Runtime event collection [Implemented]
 
 Design: [ADR 0006](../adr/0006-sensor-design.md).
 
@@ -54,9 +54,9 @@ Design: [ADR 0006](../adr/0006-sensor-design.md).
   `status` and `health` report sensor support and sessions.
 - KVM test harness (`make test-sensor-vm`).
 
-Still open before Phase 2 is validated: link the eBPF object (needs
-`bpf-linker`), pass `make test-sensor-vm` in run mode, and repeat on other
-kernels. The Rust-vs-C comparison from ADR 0002 was not done.
+Validated: `make test-sensor-vm` run mode passed on kernel 6.12 (2026-12-06).
+Still open: other kernels (5.15, 6.1), a ring-buffer overflow test, and the
+Rust-vs-C comparison from ADR 0002 (not done).
 
 ## Phase 3 — Persistence and integrity monitoring [Planned]
 

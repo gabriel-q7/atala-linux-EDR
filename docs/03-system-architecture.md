@@ -131,8 +131,8 @@ to Rust crates and modules is described in
 - `atala-core` holds all logic; `cmd/atala` parses arguments and renders
   output (escaping untrusted strings). The sensor links only
   `atala-protocol`, never storage.
-- The kernel load path is implemented but not yet validated: the eBPF object
-  has not been linked on the development host (see ADR 0006).
+- The sensor has been validated in a KVM guest on kernel 6.12 only
+  (see ADR 0006).
 - Bash automation for discovery, build, quality checks, VM tests, evidence
   and reports (see [automation/README.md](../automation/README.md)).
 

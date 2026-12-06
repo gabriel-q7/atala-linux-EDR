@@ -17,8 +17,8 @@ file-based probe [Implemented]: kernel version (≥ 5.8 for the BPF ring
 buffer), tracefs and the four tracepoints, tracepoint field offsets,
 `unprivileged_bpf_disabled`, lockdown and the process's capabilities. It
 loads nothing. The sensor does **not** need kernel BTF: it reads tracepoint
-field offsets from tracefs (ADR 0006). Loading the programs has not been
-validated yet.
+field offsets from tracefs (ADR 0006). Loading has been validated on kernel
+6.12 only.
 
 ## 5.2 Kernel baseline [Proposed]
 
@@ -87,8 +87,7 @@ target (recent LTS kernel, BTF, BPF LSM available). Installing `bpftool` and
 
 - [Implemented] `make test-sensor-vm` boots a kernel (default: the host's)
   in a KVM guest with a minimal initramfs and runs the sensor as root inside
-  it. Probe mode passed on 6.12.117 (2026-12-06). Run mode needs the linked
-  eBPF object.
+  it. Probe and run mode passed on 6.12.117 (2026-12-06).
 - [Planned] Repeat with guest kernels 5.15 and 6.1 and other distributions;
   record results in the matrices.
 - Each compatibility run produces an evidence directory (host discovery

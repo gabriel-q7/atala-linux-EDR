@@ -1,7 +1,7 @@
 # ADR 0006: Sensor design for Phase 2
 
-- Status: **Accepted** for Phase 2 (kernel load path not yet validated; see
-  the last section)
+- Status: **Accepted** for Phase 2 (validated in a KVM guest on kernel 6.12;
+  other kernels open, see the last section)
 - Date: 2026-12-06
 - Deciders: project maintainer
 
@@ -21,8 +21,8 @@ implemented, and during development only inside VMs.
 Toolchain facts on the development host (2026-12-06): stable Rust 1.99,
 nightly installed for this phase; `clang`, `bpftool` and system LLVM
 development files are not installed. `bpf-linker` could not be built from
-source (no `llvm-config`) and was **not installed**, so the eBPF object has
-not been linked yet.
+source (no `llvm-config`); the maintainer later installed it and the object
+was linked and tested in a VM.
 
 ## Considered options
 
@@ -78,6 +78,9 @@ Serialization on the sensor socket: JSON frames vs. a binary encoding.
   `sched_process_exit` (thread-group leaders only), and
   `sock/inet_sock_set_state` filtered in the kernel to TCP `CLOSE→SYN_SENT`
   (connect attempts) and `→LISTEN`. No kprobes, no LSM, no packet programs.
+- **Offsets are masked** to `MAX_FIELD_OFFSET - 1` (1023) in the programs,
+  and user space refuses fields beyond 1024 bytes. Without the mask the
+  verifier rejected `ctx + offset` as unbounded (first VM run, 2026-12-06).
 - **Fixed 352-byte records** in one BPF ring buffer (size from
   `sensor.ring_buffer_kib`); a full buffer increments a per-CPU `DROPS`
   counter. User space decodes by offset (no casts; `unsafe` stays confined to
@@ -127,17 +130,19 @@ Serialization on the sensor socket: JSON frames vs. a binary encoding.
 - The sensor follows a socket path given on its command line as root; the
   peer-UID check prevents sending events to the wrong process, but the
   connect itself happens with root privileges.
+- `net_connect.local_port` is usually 0: the kernel enters `SYN_SENT`
+  before it assigns the source port.
 - JSON per event costs CPU at high event rates; unmeasured.
 - The sensor polls the ring buffer every 20 ms when idle (no `epoll`
   without `unsafe` in Aya 0.13).
 
 ## Validation still required
 
-1. Link the eBPF object (`make sensor`, needs `bpf-linker`) and run
-   `make test-sensor-vm` in run mode: exec, fork lineage, exit and TCP
-   connect events, privilege drop and drop counters in a KVM guest.
-   Probe mode already passed (2026-12-06, host kernel 6.12.117, as root in
-   the guest: all four tracepoints available, offsets resolved).
+1. Done 2026-12-06 on kernel 6.12.117 (KVM guest, `make test-sensor-vm`):
+   probe mode, then run mode with exec of `/bin/true`, parent from fork
+   records (child of `bash` reported with that bash's PID), exit, TCP
+   connect to port 9, drop to uid 65534, 0 ring drops, 0 decode errors
+   (21 records, 14 events). `net_listen` was not exercised in the VM.
 2. Verifier acceptance on kernels 5.15 and 6.1 (other guest kernels).
 3. Event storm in a VM: confirm drops are counted at each stage and memory
    stays bounded (Phase 6).

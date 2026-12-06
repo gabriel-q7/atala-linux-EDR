@@ -15,7 +15,9 @@ All notable changes to this project are documented here. The format follows
 - eBPF tracepoint programs in Rust (`sensor/ebpf`, nightly, outside the
   workspace): exec, fork (lineage), exit and TCP connect/listen; ring buffer
   with a per-CPU drop counter; tracepoint offsets from tracefs (no CO-RE).
-  **Compiles; not yet linked or loaded** (`bpf-linker` unavailable).
+  Validated in a KVM guest on kernel 6.12 (`make test-sensor-vm`, run mode).
+  Offsets are masked to < 1024 bytes so the verifier can bound
+  `ctx + offset` (the first VM run was rejected without it).
 - `atala-protocol` (`internal/protocol`) and `atala-sensor-common`
   (`sensor/common`): `atala.event/v1` schema, length-prefixed JSON framing
   with a hard limit, `SO_PEERCRED`, raw record decoding, normalization with

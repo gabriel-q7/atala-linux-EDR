@@ -51,8 +51,8 @@ or `yes`, `PrivateTmp=yes`, `PrivateNetwork=yes` for the sensor,
 
 | Operation | Who | Why | Status |
 |---|---|---|---|
-| Load and attach observational eBPF programs | sensor | Runtime visibility of exec/exit/network | Phase 2 [Implemented]; kernel path [Unvalidated] |
-| Read BPF maps and ring buffers | sensor | Receive events and drop counters | Phase 2 [Implemented]; kernel path [Unvalidated] |
+| Load and attach observational eBPF programs | sensor | Runtime visibility of exec/exit/network | Phase 2 [Implemented] |
+| Read BPF maps and ring buffers | sensor | Receive events and drop counters | Phase 2 [Implemented] |
 | Create `/run/atala/` sockets | systemd (`RuntimeDirectory=`) | IPC | [Planned] |
 
 Everything else is forbidden: no process signals, no file writes outside
@@ -77,7 +77,7 @@ operations, no XDP/TC programs that drop packets).
 - Output to the terminal escapes control and bidirectional-override
   characters from collected strings.
 
-### Phase 2 runtime events [Implemented; kernel path Unvalidated]
+### Phase 2 runtime events [Implemented]
 
 Design and rationale: [ADR 0006](../adr/0006-sensor-design.md).
 
