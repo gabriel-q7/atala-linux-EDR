@@ -15,6 +15,7 @@ use serde::Serialize;
 
 use crate::cli::{Command, Invocation, PHASE, VERSION, exit, help_text};
 use crate::output::{opt, sanitize, table};
+use crate::watch_cmds;
 
 /// What to print and how to exit.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -25,7 +26,7 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    fn ok(stdout: String) -> Self {
+    pub(crate) fn ok(stdout: String) -> Self {
         Self {
             code: exit::OK,
             stdout,
@@ -33,7 +34,7 @@ impl Outcome {
         }
     }
 
-    fn fail(code: u8, message: impl std::fmt::Display) -> Self {
+    pub(crate) fn fail(code: u8, message: impl std::fmt::Display) -> Self {
         Self {
             code,
             stdout: String::new(),
@@ -42,7 +43,7 @@ impl Outcome {
     }
 }
 
-fn to_json<T: Serialize>(value: &T) -> Outcome {
+pub(crate) fn to_json<T: Serialize>(value: &T) -> Outcome {
     match serde_json::to_string_pretty(value) {
         Ok(s) => Outcome::ok(s + "\n"),
         Err(e) => Outcome::fail(exit::FAILURE, format!("cannot encode JSON: {e}")),
@@ -88,10 +89,24 @@ pub fn run(inv: &Invocation, paths: &HostPaths) -> Outcome {
             collect_cmd(paths, c, *sensor_uid, *duration)
         }),
         Command::EventsSessions => with_config(inv, paths, |c| sessions_cmd(inv, paths, c)),
+        Command::Reconcile {
+            full,
+            watch,
+            interval,
+            duration,
+        } => with_config(inv, paths, |c| {
+            watch_cmds::reconcile_cmd(inv, paths, c, *full, *watch, *interval, *duration)
+        }),
+        Command::Changes { categories, limit } => with_config(inv, paths, |c| {
+            watch_cmds::changes_cmd(inv, paths, c, categories, *limit)
+        }),
+        Command::Integrity { all } => with_config(inv, paths, |c| {
+            watch_cmds::integrity_cmd(inv, paths, c, *all)
+        }),
     }
 }
 
-fn euid() -> Option<u32> {
+pub(crate) fn euid() -> Option<u32> {
     platform::current_uids().map(|(_, e)| e)
 }
 
@@ -114,6 +129,7 @@ struct StatusJson {
     version: &'static str,
     phase: &'static str,
     monitoring: String,
+    persistence: String,
     inventory: &'static str,
     kernel_sensor: String,
     detection_engine: &'static str,
@@ -146,6 +162,25 @@ fn storage_summary(state_dir: Option<&Path>) -> String {
             }
             Err(e) => format!("error: {e}"),
         },
+        Err(e) => format!("error: {e}"),
+    }
+}
+
+/// Last reconciliation and the number of recorded changes.
+fn persistence_summary(state_dir: Option<&Path>) -> String {
+    let store = state_dir.and_then(|d| Store::open_read_only(d).ok().flatten());
+    let Some(store) = store else {
+        return "no reconciliation recorded ('atala reconcile')".into();
+    };
+    match store.last_scan() {
+        Ok(Some(s)) => format!(
+            "last reconciliation #{} at {} ({} changes; {} recorded in total)",
+            s.id,
+            s.started_at,
+            s.changes,
+            store.change_count().unwrap_or(0)
+        ),
+        Ok(None) => "no reconciliation recorded ('atala reconcile')".into(),
         Err(e) => format!("error: {e}"),
     }
 }
@@ -191,6 +226,7 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
         version: VERSION,
         phase: PHASE,
         monitoring,
+        persistence: persistence_summary(state_dir.as_deref()),
         inventory: "available on demand",
         kernel_sensor: format!("{}: {}", sensor.status.label(), sensor.detail),
         detection_engine: "not implemented (Phase 4)",
@@ -211,6 +247,7 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
         "Atala Linux {VERSION} - {PHASE}\n\
          \n\
          Monitoring:        {}\n\
+         Persistence:       {}\n\
          Inventory:         available on demand ('atala inventory')\n\
          Kernel sensor:     {}\n\
          Detection engine:  {}\n\
@@ -220,6 +257,7 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
          {footer}\
          Atala does not protect this system yet.\n",
         sanitize(&s.monitoring),
+        sanitize(&s.persistence),
         sanitize(&s.kernel_sensor),
         s.detection_engine,
         sanitize(&s.storage),
@@ -480,7 +518,7 @@ struct SnapshotJson<'a> {
     sources: Vec<inventory::SourceSummary>,
 }
 
-fn open_store(paths: &HostPaths, cfg: &LoadedConfig) -> Result<Store, String> {
+pub(crate) fn open_store(paths: &HostPaths, cfg: &LoadedConfig) -> Result<Store, String> {
     let dir = cfg.config.state_dir(paths, euid()).ok_or(
         "cannot determine a state directory (home directory unknown); set general.state_dir",
     )?;

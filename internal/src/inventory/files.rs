@@ -4,14 +4,14 @@
 //! contents are hashed, never stored. Hashing is skipped for files larger
 //! than `inventory.max_hash_bytes`.
 
-use std::io::{ErrorKind, Read};
+use std::io::ErrorKind;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 
-use serde::Serialize;
-use sha2::{Digest, Sha256};
+use serde::{Deserialize, Serialize};
 
 use super::{Coverage, Record, SourceReport};
 use crate::config::Inventory as InventoryConfig;
+use crate::hashing::HashError;
 use crate::platform::HostPaths;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -23,7 +23,7 @@ pub enum FileStatus {
     Error,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HashStatus {
     Computed,
@@ -60,7 +60,7 @@ impl Record for FileRecord {
     }
 }
 
-fn file_type_name(ft: std::fs::FileType) -> &'static str {
+pub(crate) fn file_type_name(ft: std::fs::FileType) -> &'static str {
     if ft.is_file() {
         "file"
     } else if ft.is_dir() {
@@ -82,38 +82,12 @@ fn file_type_name(ft: std::fs::FileType) -> &'static str {
 
 /// SHA-256 of a file, reading at most `max` bytes.
 fn hash_file(path: &std::path::Path, max: u64) -> (Option<String>, HashStatus) {
-    let file = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(e) if e.kind() == ErrorKind::PermissionDenied => {
-            return (None, HashStatus::PermissionDenied);
-        }
-        Err(_) => return (None, HashStatus::Error),
-    };
-    let mut hasher = Sha256::new();
-    let mut reader = file.take(max + 1);
-    let mut buf = [0u8; 64 * 1024];
-    let mut total = 0u64;
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => {
-                total += n as u64;
-                if total > max {
-                    // The file grew past the limit while reading.
-                    return (None, HashStatus::TooLarge);
-                }
-                hasher.update(&buf[..n]);
-            }
-            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => return (None, HashStatus::Error),
-        }
+    match crate::hashing::sha256_file(path, max) {
+        Ok(h) => (Some(h), HashStatus::Computed),
+        Err(HashError::PermissionDenied) => (None, HashStatus::PermissionDenied),
+        Err(HashError::TooLarge) => (None, HashStatus::TooLarge),
+        Err(HashError::Other(_)) => (None, HashStatus::Error),
     }
-    let hex = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    (Some(hex), HashStatus::Computed)
 }
 
 fn inspect(paths: &HostPaths, configured: &str, cfg: &InventoryConfig) -> FileRecord {

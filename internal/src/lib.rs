@@ -9,11 +9,15 @@
 pub mod collector;
 pub mod config;
 pub mod event_store;
+pub mod hashing;
 pub mod health;
+pub mod integrity;
 pub mod inventory;
 pub mod platform;
 pub mod storage;
 pub mod time;
+pub mod watch;
+pub mod watch_store;
 
 /// Event kinds that can be stored and filtered (`atala events --kind`).
 pub fn event_kinds() -> &'static [&'static str] {

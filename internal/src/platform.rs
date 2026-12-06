@@ -60,6 +60,15 @@ impl HostPaths {
         self.home.as_deref()
     }
 
+    /// A path below this root as the observed host sees it (`/etc/x`), for
+    /// display and storage. Non-UTF-8 bytes are replaced.
+    pub fn host_display(&self, p: &Path) -> String {
+        match p.strip_prefix(&self.root) {
+            Ok(rel) => format!("/{}", rel.to_string_lossy()),
+            Err(_) => p.to_string_lossy().into_owned(),
+        }
+    }
+
     /// Resolve a configured path: `~/x` against the home directory, `/x`
     /// against the root. Returns `None` for `~/` paths without a home.
     pub fn resolve(&self, configured: &str) -> Option<PathBuf> {

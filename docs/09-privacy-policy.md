@@ -45,10 +45,14 @@ window. It is `false` in [configs/atala.example.toml](../configs/atala.example.t
 | Network events: TCP connect attempts and listens with local/remote address and port, and the process fields above. No payloads, no DNS names, no UDP | Unusual connection / new listener detection | 2 **[Implemented]** |
 | Sensor sessions: start/end time, sensor version, sources, kernel capability report, drop counters | Showing blind spots | 2 **[Implemented]** |
 | Account metadata: user/group names, IDs, home, shell, group members (no hashes, no GECOS/real names; `/etc/shadow` never read) | New-account and privilege detection | 1 **[Implemented]** |
-| systemd unit metadata: name, scope, unit-file state, load/active/sub state, unit file path (no descriptions) | Persistence detection | 1 **[Implemented]**; autostart 3 |
+| systemd unit metadata: name, scope, unit-file state, load/active/sub state, unit file path (no descriptions) | Persistence detection | 1 **[Implemented]** |
 | Package names and versions (pacman, dpkg, rpm) | Integrity context | 1 **[Implemented]** |
 | Socket metadata: protocol, local/remote address and port, state, UID, owning PID and process name when visible | New listener / unusual connection detection | 1 **[Implemented]** |
 | File metadata and SHA-256 of configured sensitive files (contents never stored) | Integrity checks | 1 **[Implemented]** |
+| Persistence locations (systemd, autostart, shell startup, cron, SSH, sensitive configuration; list in ADR 0008): path, type, mode, owner, size, modification time, symbolic-link target, SHA-256. Contents are hashed, never stored. When run as root this includes the digest of `/etc/shadow` and `/etc/gshadow` (the digest of the whole file, which reveals no password hash) | Persistence and configuration change detection | 3 **[Implemented]** |
+| `authorized_keys`: key type, OpenSSH SHA-256 fingerprint, whether options precede the key. No comments (often `user@host`), no option text | SSH key persistence detection | 3 **[Implemented]** |
+| Executables in `integrity.paths`: path, owning package, verdict, metadata, SHA-256 (MD5 on dpkg systems) | Integrity checks | 3 **[Implemented]** |
+| Recorded changes: category, path, kind, before/after values of the fields above | Change history | 3 **[Implemented]** |
 | Alerts with their evidence references | Explainability | 4 |
 
 ## 9.4 Retention
@@ -59,6 +63,7 @@ window. It is `false` in [configs/atala.example.toml](../configs/atala.example.t
 | Database size | capped at 256 MB; new snapshots refused above it (`retention.max_database_mb`) **[Implemented]** |
 | Baseline | until replaced (`atala inventory snapshot --baseline`) or deleted by the user **[Implemented]** |
 | Runtime events | 7 days (`retention.events_days`), pruned when the collector starts and every 10 minutes; counted against `max_database_mb`, above which new events are counted as dropped, not stored **[Implemented]** |
+| Persistence and integrity changes | 90 days (`retention.changes_days`), pruned after each reconciliation; only the latest observed state is kept, not one copy per scan **[Implemented]** |
 | Alerts | 90 days [Planned] |
 | Diagnostics/evidence produced by automation | until deleted by the user (`results/`, git-ignored) |
 

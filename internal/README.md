@@ -4,16 +4,20 @@ Library crate with all Atala logic. The `atala` CLI (`cmd/atala`) only parses
 arguments and renders output. Per [ADR 0001](../adr/0001-implementation-language.md)
 the code is Rust; `unsafe` is forbidden.
 
-## Implemented modules (Phases 1–2)
+## Implemented modules (Phases 1–3)
 
 | Module | Responsibility |
 |---|---|
 | [`config`](src/config.rs) | Load `atala.toml` (`--config`, XDG user file, `/etc/atala`, defaults); reject unknown keys, out-of-range values and unsupported privacy settings |
 | [`platform`](src/platform.rs) | `HostPaths` (live system or test fixture root), `/proc` facts, `hidepid` detection, read-only helper commands with timeout and no shell |
 | [`inventory`](src/inventory/mod.rs) | Sources with explicit coverage: [`processes`](src/inventory/processes.rs), [`accounts`](src/inventory/accounts.rs) (users, groups), [`services`](src/inventory/services.rs), [`packages`](src/inventory/packages.rs), [`network`](src/inventory/network.rs) (sockets), [`files`](src/inventory/files.rs) |
-| [`storage`](src/storage.rs) | SQLite schema v2 (migrates v1), private permissions, snapshots, baseline, retention, size cap (ADR 0004) |
+| [`storage`](src/storage.rs) | SQLite schema v3 (migrates v1 and v2), private permissions, snapshots, baseline, retention, size cap (ADR 0004) |
 | [`event_store`](src/event_store.rs) | Sensor sessions with drop counters, events, queries, event retention |
 | [`collector`](src/collector.rs) | Unprivileged receiver for `atala-sensor`: private socket, `SO_PEERCRED`, frame limits, bounded queue, batched writes (ADR 0006) |
+| [`hashing`](src/hashing.rs) | Bounded SHA-256/MD5 file digests shared by inventory, watch and integrity |
+| [`watch`](src/watch/mod.rs) | Persistence catalogue ([`targets`](src/watch/targets.rs)), scanning ([`scan`](src/watch/scan.rs)), SSH key fingerprints ([`sshkeys`](src/watch/sshkeys.rs)), reconciliation with coverage-aware change detection (ADR 0008) |
+| [`integrity`](src/integrity/mod.rs) | Executables vs. package records ([`pkgdb`](src/integrity/pkgdb.rs): pacman `mtree`, dpkg `md5sums`), verdicts, digest cache |
+| [`watch_store`](src/watch_store.rs) | Scans, latest state, change log, digest cache, change retention |
 | [`health`](src/health.rs) | Capability checks for `atala health`, including sensor support and sessions |
 | [`time`](src/time.rs) | RFC 3339 UTC formatting without a date crate |
 

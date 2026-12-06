@@ -31,8 +31,9 @@ validation status is in the Phase 0 implementation report.
 - CLI: `atala inventory [SOURCE...|snapshot|snapshots]`, `atala health`.
 - Decision: no daemon in Phase 1 (ADR 0005).
 
-Not in Phase 1 (deliberately): baseline comparison/diff (Phase 3–4),
-periodic collection (Phase 3), Flatpak/Snap packages, NSS accounts beyond
+Not in Phase 1 (deliberately): baseline comparison/diff (Phase 3–4;
+persistence locations are compared in Phase 3), periodic collection
+(Phase 3: `atala reconcile --watch`), Flatpak/Snap packages, NSS accounts beyond
 `/etc/passwd`, Unix domain sockets.
 
 ## Phase 2 — Runtime event collection [Implemented]
@@ -58,13 +59,30 @@ Validated: `make test-sensor-vm` run mode passed on kernel 6.12 (2026-12-06).
 Still open: other kernels (5.15, 6.1), a ring-buffer overflow test, and the
 Rust-vs-C comparison from ADR 0002 (not done).
 
-## Phase 3 — Persistence and integrity monitoring [Planned]
+## Phase 3 — Persistence and integrity monitoring [Implemented]
 
-- systemd service changes; user autostart changes.
-- SSH `authorized_keys` changes.
-- Security-sensitive configuration changes.
-- Executable integrity checks.
-- Periodic reconciliation.
+Design: [ADR 0008](../adr/0008-persistence-integrity-monitoring.md).
+
+- `atala reconcile`: scan of a fixed catalogue of persistence locations and
+  comparison with the stored state.
+  - Covered: systemd system and user units, enablement links, drop-ins and
+    generators; XDG autostart; shell startup files; cron and at; SSH
+    `authorized_keys` (by key fingerprint) and `rc`; security-sensitive
+    configuration plus `inventory.sensitive_paths`.
+  - Locations that cannot be read are reported as not observable, never
+    as emptied.
+- Executable integrity against the package database (pacman SHA-256, dpkg
+  MD5; rpm reported as unsupported), with a digest cache.
+- Periodic reconciliation: `atala reconcile --watch` (foreground; no
+  daemon, ADR 0005).
+- Change log and latest state in storage schema v3; `atala changes`,
+  `atala integrity`; `status` and `health` report the last reconciliation
+  and the package database.
+
+Validated: unit and end-to-end tests with fixtures, and two reconciliations
+on one Manjaro host (pacman, 3,824 executables). Still open: dpkg on a real
+system, the persistence atomics from ADR 0007 in a VM, and reconcile cost
+on other hosts.
 
 ## Phase 4 — Detection engine [Planned]
 
@@ -109,6 +127,7 @@ Rust-vs-C comparison from ADR 0002 (not done).
 | `atala inventory` (+ `snapshot`, `snapshots`) | 1 | [Implemented] |
 | `atala config validate` | 1 | [Implemented] |
 | `atala events` (+ `collect`, `sessions`) | 2 | [Implemented] |
+| `atala reconcile` (+ `--watch`), `atala changes`, `atala integrity` | 3 | [Implemented] |
 | `atala alerts`, `atala alerts show <id>` | 4 | [Planned] |
 | `atala rules list` | 4 | [Planned] |
 | `atala diagnostics` | 5 | [Planned] |

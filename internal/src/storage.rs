@@ -19,7 +19,7 @@ use serde::Serialize;
 use crate::inventory::Inventory;
 
 pub const DB_FILE: &str = "atala.db";
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE snapshots (
@@ -78,6 +78,58 @@ CREATE TABLE events (
 CREATE INDEX events_by_time ON events(time_ns);
 CREATE INDEX events_by_kind_time ON events(kind, time_ns);
 CREATE INDEX events_by_session ON events(session_id);
+";
+
+/// Phase 3: persistence and integrity monitoring. Only the latest observed
+/// state is kept (`watch_state`, `watch_targets`); history lives in
+/// `changes`.
+pub(crate) const SCHEMA_V3: &str = "
+CREATE TABLE watch_scans (
+    id            INTEGER PRIMARY KEY,
+    started_at    INTEGER NOT NULL,
+    finished_at   INTEGER NOT NULL,
+    atala_version TEXT    NOT NULL,
+    is_initial    INTEGER NOT NULL CHECK (is_initial IN (0, 1)),
+    entries       INTEGER NOT NULL,
+    changes       INTEGER NOT NULL,
+    coverage      TEXT    NOT NULL,
+    integrity     TEXT,
+    notes         TEXT    NOT NULL
+);
+CREATE TABLE watch_targets (
+    key        TEXT PRIMARY KEY,
+    category   TEXT NOT NULL,
+    target     TEXT NOT NULL,
+    observable INTEGER NOT NULL CHECK (observable IN (0, 1)),
+    state      TEXT NOT NULL
+);
+CREATE TABLE watch_state (
+    category TEXT NOT NULL,
+    path     TEXT NOT NULL,
+    data     TEXT NOT NULL,
+    PRIMARY KEY (category, path)
+);
+CREATE TABLE changes (
+    id          INTEGER PRIMARY KEY,
+    scan_id     INTEGER NOT NULL REFERENCES watch_scans(id) ON DELETE CASCADE,
+    detected_at INTEGER NOT NULL,
+    category    TEXT    NOT NULL,
+    path        TEXT    NOT NULL,
+    kind        TEXT    NOT NULL,
+    data        TEXT    NOT NULL
+);
+CREATE INDEX changes_by_time ON changes(detected_at);
+CREATE INDEX changes_by_category ON changes(category, detected_at);
+CREATE TABLE integrity_cache (
+    path      TEXT PRIMARY KEY,
+    dev       INTEGER NOT NULL,
+    ino       INTEGER NOT NULL,
+    size      INTEGER NOT NULL,
+    mtime_ns  INTEGER NOT NULL,
+    ctime_ns  INTEGER NOT NULL,
+    algorithm TEXT    NOT NULL,
+    digest    TEXT    NOT NULL
+);
 ";
 
 #[derive(Debug)]
@@ -259,13 +311,19 @@ impl Store {
                 // auto_vacuum must be set before the first table is created.
                 self.conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")?;
                 self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V1} {SCHEMA_V2} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
+                    "BEGIN; {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
                 ))?;
                 Ok(())
             }
             1 => {
                 self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V2} PRAGMA user_version=2; COMMIT;"
+                    "BEGIN; {SCHEMA_V2} {SCHEMA_V3} PRAGMA user_version=3; COMMIT;"
+                ))?;
+                Ok(())
+            }
+            2 => {
+                self.conn.execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V3} PRAGMA user_version=3; COMMIT;"
                 ))?;
                 Ok(())
             }
@@ -538,7 +596,8 @@ mod tests {
         );
         drop(ro);
         let store = Store::open(&dir).unwrap();
-        assert_eq!(store.user_version().unwrap(), 2);
+        assert_eq!(store.user_version().unwrap(), SCHEMA_VERSION);
+        assert!(store.last_scan().unwrap().is_none());
     }
 
     #[test]

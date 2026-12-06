@@ -33,12 +33,12 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 
 | ID | Requirement | Phase |
 |---|---|---|
-| FR-PER-1 | Detect creation or modification of systemd units (system and user). | 3 |
-| FR-PER-2 | Detect changes to XDG autostart entries, shell profiles and cron/timers. | 3 |
-| FR-PER-3 | Detect changes to `~/.ssh/authorized_keys` and SSH daemon configuration. | 3 |
-| FR-PER-4 | Detect changes to configured security-sensitive files. | 3 |
-| FR-PER-5 | Verify integrity of configured executables against the baseline. | 3 |
-| FR-PER-6 | Periodically reconcile state to catch changes missed by events. | 3 |
+| FR-PER-1 | Detect creation or modification of systemd units (system and user). | 3 — **[Implemented]** (units, `*.wants/` links, drop-ins, generators; by periodic scan) |
+| FR-PER-2 | Detect changes to XDG autostart entries, shell profiles and cron/timers. | 3 — **[Implemented]** (timers are systemd units; `/var/spool/cron` needs root) |
+| FR-PER-3 | Detect changes to `~/.ssh/authorized_keys` and SSH daemon configuration. | 3 — **[Implemented]** (keys by fingerprint; `sshd_config` and `sshd_config.d`) |
+| FR-PER-4 | Detect changes to configured security-sensitive files. | 3 — **[Implemented]** (built-in list plus `inventory.sensitive_paths`) |
+| FR-PER-5 | Verify integrity of configured executables against the baseline. | 3 — **[Implemented]** (against package records: pacman SHA-256, dpkg MD5; unowned files against the previous scan; rpm unsupported) |
+| FR-PER-6 | Periodically reconcile state to catch changes missed by events. | 3 — **[Implemented]** (`atala reconcile --watch`, foreground) |
 
 ### Detection and alerts (Phases 4–5)
 

@@ -7,6 +7,7 @@ Test strategy: [docs/08-testing-strategy.md](../docs/08-testing-strategy.md).
 | Path | Content | Status |
 |---|---|---|
 | Rust `#[cfg(test)]` modules (e.g. `cmd/atala/src/cli.rs`) | Unit tests, next to the code | [Implemented] |
+| `internal/src/watch/**`, `internal/src/integrity/**`, `internal/src/watch_store.rs` `#[cfg(test)]` | Persistence scan and reconcile on fixture trees (added/removed/modified, coverage loss without false removals, entry limits, symlink aliases, SSH fingerprints), pacman `mtree` and dpkg lists with merged-usr aliases, verdicts and digest cache, schema v3 storage and pruning | [Implemented] |
 | `internal/src/**` `#[cfg(test)]` | Inventory parsers, fixture `/proc` and `/etc` trees, config, storage, event store, collector over real Unix sockets (peer UID, oversized/malformed frames, full queue) | [Implemented] |
 | `internal/protocol/src/**`, `sensor/rust/src/**` `#[cfg(test)]` | Event schema, framing (incl. pseudo-random input), raw decoding, normalization and lineage, tracefs parsing, kernel probe, sensor options and peer check | [Implemented] |
 | [integration/test-automation.sh](integration/test-automation.sh) | Behaviour tests of the automation scripts and end-to-end tests of the `atala` CLI with isolated `XDG_*` state (TAP output) | [Implemented] |

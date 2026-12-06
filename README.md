@@ -11,13 +11,16 @@ and notify the user:
 Observe → Collect → Normalize → Analyze → Alert
 ```
 
-> **Project status: Phase 2 (runtime event collection).**
-> Atala takes on-demand, read-only inventories (Phase 1). Phase 2 adds an
-> eBPF sensor for process exec/exit and TCP connect/listen events, an
-> unprivileged collector and `atala events`. The sensor has been validated in
-> a KVM guest on kernel 6.12 only; other kernels are untested
-> (see [ADR 0006](adr/0006-sensor-design.md)). There is no detection
-> engine and no alerting. `atala status` says what is active.
+> **Project status: Phase 3 (persistence and integrity monitoring).**
+> Atala takes on-demand, read-only inventories (Phase 1) and records runtime
+> events from an eBPF sensor (Phase 2, validated in a KVM guest on kernel
+> 6.12 only; see [ADR 0006](adr/0006-sensor-design.md)). Phase 3 adds
+> `atala reconcile`: a periodic scan of persistence locations (systemd,
+> autostart, shell startup, cron, SSH keys, sensitive configuration) and of
+> executables against the package database. It records what changed
+> ([ADR 0008](adr/0008-persistence-integrity-monitoring.md)). Changes are
+> records, not alerts: there is no detection engine and no alerting yet.
+> `atala status` says what is active.
 > Atala does not, and will never claim to, detect every threat or provide
 > complete protection.
 
@@ -46,8 +49,10 @@ Observe → Collect → Normalize → Analyze → Alert
 | SQLite snapshots with baseline and retention | Implemented (Phase 1) |
 | Sensor kernel capability probe (`atala-sensor probe`), checked as root in a KVM guest | Implemented (Phase 2) |
 | eBPF sensor (exec, fork lineage, exit, TCP connect/listen), collector, event storage | Implemented (Phase 2); validated in a KVM guest on kernel 6.12 |
-| `atala` CLI | `status`, `health`, `inventory`, `events`, `config validate`, `version`, `help` |
-| Persistence monitoring, detection, alerts | Planned (Phases 3–5) |
+| Persistence monitoring (systemd, autostart, shell startup, cron, SSH keys, sensitive config) with periodic reconciliation | Implemented (Phase 3); tested with fixtures and on one pacman host |
+| Executable integrity against the package database (pacman SHA-256, dpkg MD5; rpm unsupported) | Implemented (Phase 3); dpkg tested with fixtures only |
+| `atala` CLI | `status`, `health`, `inventory`, `events`, `reconcile`, `changes`, `integrity`, `config validate`, `version`, `help` |
+| Detection, alerts | Planned (Phases 4–5) |
 
 ## Quick start
 
@@ -89,7 +94,20 @@ atala events --kind net_connect   # filter by kind (process_exec, process_exit, 
 atala events sessions             # sensor sessions and dropped-event counters
 ```
 
-Snapshots and events are stored in `~/.local/state/atala/atala.db`
+Persistence and integrity changes (Phase 3) are recorded by `atala
+reconcile`. The first run records the current state as the reference;
+later runs report what changed. It needs no privileges; locations the user
+cannot read are reported as not observable.
+
+```bash
+atala reconcile                   # scan now and record changes since the last run
+atala reconcile --watch           # repeat every inventory.reconcile_interval_s (foreground)
+atala changes                     # recorded changes, newest last
+atala changes --category ssh_keys # one category (systemd_system, autostart, cron, ...)
+atala integrity                   # executables that do not match the package database
+```
+
+Snapshots, events and changes are stored in `~/.local/state/atala/atala.db`
 (directory `0700`, file `0600`). Command-line arguments, environment
 variables, file contents and password data are never collected.
 

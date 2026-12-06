@@ -1,13 +1,15 @@
 //! `atala` command-line interface.
 //!
-//! Phase 1: `status`, `health`, `inventory` (live, snapshot, snapshots),
-//! `config validate`, `version`, `help`. Everything is read-only with respect
-//! to the system; the only writes are Atala's own database in its state
-//! directory (`inventory snapshot`).
+//! Commands: `status`, `health`, `inventory` (Phase 1), `events` (Phase 2),
+//! `reconcile`, `changes`, `integrity` (Phase 3), `config validate`,
+//! `version`, `help`. Everything is read-only with respect to the system;
+//! the only writes are Atala's own database in its state directory and the
+//! collector's socket in its runtime directory.
 
 mod cli;
 mod commands;
 mod output;
+mod watch_cmds;
 
 use std::io::Write;
 use std::process::ExitCode;

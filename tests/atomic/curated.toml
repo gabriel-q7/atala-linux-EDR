@@ -19,6 +19,8 @@
 #   overrides       input arguments replacing ART defaults (no network, loopback)
 #   expect_phase2   what Atala should show today (sensor events / inventory),
 #                   recorded before running
+#   expect_phase3   what `atala reconcile` should report on its next run
+#                   (prediction recorded before running; not yet run)
 #   expect_later    signal expected once later phases land
 #   role            "trigger"   should eventually raise an alert
 #                   "blind-spot" documents a known gap; a miss is expected
@@ -61,6 +63,7 @@ root = true
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of useradd; inventory: new account evil_user, /etc/passwd SHA-256 changed"
+expect_phase3 = "sensitive_config: /etc/passwd, /etc/group modified (sha256); /etc/shadow, /etc/gshadow modified (sha256 as root, size/mtime as a user)"
 expect_later = "Phase 3-4: new local account vs. baseline"
 role = "trigger"
 
@@ -73,6 +76,7 @@ root = true
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of systemctl and /bin/touch (child of systemd); inventory: new unit art-systemd-service.service, enabled"
+expect_phase3 = "systemd_system: unit file added under /etc/systemd/system plus its *.wants/ link (link_target)"
 expect_later = "Phase 3: systemd service change; Phase 4: new system unit vs. baseline"
 role = "trigger"
 
@@ -85,6 +89,7 @@ root = false
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of crontab only; crontab contents are not inventoried"
+expect_phase3 = "cron: /var/spool/cron/<user> added or modified when reconcile runs as root; as a user /var/spool/cron is unreadable and reported as not observable"
 expect_later = "Phase 3: user crontab change"
 role = "trigger"
 
@@ -97,6 +102,7 @@ root = true
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "nothing: the write is a shell redirection (no exec); /etc/cron.d is not in sensitive_paths"
+expect_phase3 = "cron: new file in /etc/cron.d (added)"
 expect_later = "Phase 3: new file in /etc/cron.d"
 role = "trigger"
 
@@ -109,6 +115,7 @@ root = false
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of cat; inventory: ~/.ssh/authorized_keys mtime changes, SHA-256 unchanged (same content rewritten); create the file in the VM image first"
+expect_phase3 = "ssh_keys: no change when the content is rewritten unchanged (digest equal, mtime ignored by design); a new key is reported by fingerprint"
 expect_later = "Phase 3: authorized_keys change (decide whether a rewrite with identical content alerts)"
 role = "trigger"
 
@@ -121,6 +128,7 @@ root = false
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "nothing: shell redirection, ~/.bashrc not in sensitive_paths"
+expect_phase3 = "shell_startup: ~/.bashrc modified (sha256)"
 expect_later = "Phase 3: shell rc file change"
 role = "trigger"
 
@@ -133,6 +141,7 @@ root = true
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of sudo and sh; inventory: /etc/ld.so.preload appears with new SHA-256. Library is built with gcc in the preparation step"
+expect_phase3 = "sensitive_config: /etc/ld.so.preload added"
 expect_later = "Phase 3-4: ld.so.preload created or changed"
 role = "trigger"
 
@@ -147,6 +156,7 @@ root = true
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of touch, chown, chmod (no arguments, so the setuid change itself is invisible)"
+expect_phase3 = "nothing: the file is outside integrity.paths (set-id bits are only counted there)"
 expect_later = "needs a SUID scan or permission-change events; not on the roadmap yet"
 role = "blind-spot"
 

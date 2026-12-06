@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use atala_core::inventory::Source;
+use atala_core::watch::Category;
 
 /// Exit codes of the `atala` CLI.
 pub mod exit {
@@ -13,7 +14,7 @@ pub mod exit {
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const PHASE: &str = "Phase 2: runtime event collection";
+pub const PHASE: &str = "Phase 3: persistence and integrity monitoring";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -45,6 +46,23 @@ pub enum Command {
     },
     /// List sensor sessions and their drop counters.
     EventsSessions,
+    /// Scan persistence locations and executables and record changes;
+    /// repeatedly with `watch`.
+    Reconcile {
+        full: bool,
+        watch: bool,
+        interval: Option<u64>,
+        duration: Option<u64>,
+    },
+    /// Show recorded persistence and integrity changes.
+    Changes {
+        categories: Vec<Category>,
+        limit: u32,
+    },
+    /// Show the integrity state of executables from the last scan.
+    Integrity {
+        all: bool,
+    },
     NotImplemented {
         name: &'static str,
         phase: &'static str,
@@ -80,6 +98,11 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let mut limit = None;
     let mut sensor_uid = None;
     let mut duration = None;
+    let mut interval = None;
+    let mut categories: Vec<Category> = Vec::new();
+    let mut full = false;
+    let mut watch = false;
+    let mut all = false;
     let number = |flag: &str, v: Option<&String>| -> Result<u64, String> {
         v.ok_or_else(|| format!("{flag} requires a value"))?
             .parse::<u64>()
@@ -91,6 +114,28 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         match arg.as_str() {
             "--json" => json = true,
             "--baseline" => baseline = true,
+            "--full" => full = true,
+            "--watch" => watch = true,
+            "--all" => all = true,
+            "--category" => {
+                let c = it.next().ok_or("--category requires a value")?;
+                let c = Category::parse(c).ok_or_else(|| {
+                    format!(
+                        "unknown category '{c}' (categories: {})",
+                        Category::ALL.map(Category::name).join(", ")
+                    )
+                })?;
+                if !categories.contains(&c) {
+                    categories.push(c);
+                }
+            }
+            "--interval" => {
+                let n = number("--interval", it.next())?;
+                if !(60..=86_400).contains(&n) {
+                    return Err("--interval must be between 60 and 86400 seconds".into());
+                }
+                interval = Some(n);
+            }
             "--kind" => {
                 let k = it.next().ok_or("--kind requires a value")?;
                 if !atala_core::event_kinds().contains(&k.as_str()) {
@@ -178,6 +223,17 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
             duration,
         },
         ["events", "sessions"] => Command::EventsSessions,
+        ["reconcile"] => Command::Reconcile {
+            full,
+            watch,
+            interval,
+            duration,
+        },
+        ["changes"] => Command::Changes {
+            categories: categories.clone(),
+            limit: limit.unwrap_or(0),
+        },
+        ["integrity"] => Command::Integrity { all },
         ["events", ..] => {
             return Err(
                 "usage: atala events [--kind KIND]... [--pid PID] [--limit N] | events collect | events sessions"
@@ -192,18 +248,43 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     };
 
     let is_events = matches!(command, Command::Events { .. });
-    if (!kinds.is_empty() || pid.is_some() || limit.is_some()) && !is_events {
-        return Err("--kind, --pid and --limit are only valid with 'atala events'".into());
+    let is_changes = matches!(command, Command::Changes { .. });
+    let is_reconcile = matches!(command, Command::Reconcile { .. });
+    if (!kinds.is_empty() || pid.is_some()) && !is_events {
+        return Err("--kind and --pid are only valid with 'atala events'".into());
     }
-    if (sensor_uid.is_some() || duration.is_some())
+    if limit.is_some() && !is_events && !is_changes {
+        return Err("--limit is only valid with 'atala events' and 'atala changes'".into());
+    }
+    if !categories.is_empty() && !is_changes {
+        return Err("--category is only valid with 'atala changes'".into());
+    }
+    if sensor_uid.is_some() && !matches!(command, Command::EventsCollect { .. }) {
+        return Err("--sensor-uid is only valid with 'atala events collect'".into());
+    }
+    if duration.is_some()
         && !matches!(command, Command::EventsCollect { .. })
+        && !(is_reconcile && watch)
     {
         return Err(
-            "--sensor-uid and --duration are only valid with 'atala events collect'".into(),
+            "--duration is only valid with 'atala events collect' and 'atala reconcile --watch'"
+                .into(),
         );
+    }
+    if (full || watch) && !is_reconcile {
+        return Err("--full and --watch are only valid with 'atala reconcile'".into());
+    }
+    if interval.is_some() && !(is_reconcile && watch) {
+        return Err("--interval is only valid with 'atala reconcile --watch'".into());
+    }
+    if all && !matches!(command, Command::Integrity { .. }) {
+        return Err("--all is only valid with 'atala integrity'".into());
     }
     if json && matches!(command, Command::EventsCollect { .. }) {
         return Err("--json is not supported by 'atala events collect'".into());
+    }
+    if json && is_reconcile && watch {
+        return Err("--json is not supported by 'atala reconcile --watch'".into());
     }
     if baseline && !matches!(command, Command::Snapshot { .. }) {
         return Err("--baseline is only valid with 'atala inventory snapshot'".into());
@@ -246,13 +327,23 @@ pub fn help_text() -> String {
          \x20 events collect [--sensor-uid UID] [--duration SECONDS]\n\
          \x20                              Receive events from atala-sensor (foreground)\n\
          \x20 events sessions              List sensor sessions and dropped-event counters\n\
+         \x20 reconcile [--full]           Scan persistence locations and executables now and\n\
+         \x20                              record what changed since the last scan\n\
+         \x20 reconcile --watch [--interval SECONDS] [--duration SECONDS]\n\
+         \x20                              Reconcile periodically (foreground)\n\
+         \x20 changes [--category CATEGORY]... [--limit N]\n\
+         \x20                              Show recorded changes (newest last)\n\
+         \x20                              categories: {}\n\
+         \x20 integrity [--all]            Show executables that do not match the package\n\
+         \x20                              database (all executables with --all)\n\
          \x20 config validate              Validate the configuration file\n\
          \x20 version                      Show the version\n\
          \x20 help                         Show this help\n\
          \n\
          Planned commands (not implemented):\n",
         Source::ALL.map(Source::name).join(", "),
-        atala_core::event_kinds().join(", ")
+        atala_core::event_kinds().join(", "),
+        Category::ALL.map(Category::name).join(", ")
     );
     for (name, phase, summary) in PLANNED {
         text.push_str(&format!("  {name:<28} {summary} [{phase}]\n"));
@@ -261,7 +352,8 @@ pub fn help_text() -> String {
         "\nOptions:\n  --json         Machine-readable output\n  --config PATH  Use this configuration file\n\
          \nAtala is read-only: it observes and reports, and never changes the system.\n\
          Inventory runs on demand. Runtime events are recorded only while\n\
-         'atala events collect' and atala-sensor are running.\n",
+         'atala events collect' and atala-sensor are running. Persistence and\n\
+         integrity changes are recorded by 'atala reconcile'.\n",
     );
     text
 }
@@ -380,6 +472,69 @@ mod tests {
         assert!(p(&["events", "--duration", "5"]).is_err());
         assert!(p(&["events", "collect", "--json"]).is_err());
         assert!(p(&["events", "replay"]).is_err());
+    }
+
+    #[test]
+    fn reconcile_changes_and_integrity() {
+        assert_eq!(
+            cmd(&["reconcile"]),
+            Command::Reconcile {
+                full: false,
+                watch: false,
+                interval: None,
+                duration: None
+            }
+        );
+        assert_eq!(
+            cmd(&[
+                "reconcile",
+                "--watch",
+                "--interval",
+                "600",
+                "--duration",
+                "5",
+                "--full"
+            ]),
+            Command::Reconcile {
+                full: true,
+                watch: true,
+                interval: Some(600),
+                duration: Some(5)
+            }
+        );
+        assert_eq!(
+            cmd(&[
+                "changes",
+                "--category",
+                "cron",
+                "--category",
+                "ssh_keys",
+                "--limit",
+                "3"
+            ]),
+            Command::Changes {
+                categories: vec![Category::Cron, Category::SshKeys],
+                limit: 3
+            }
+        );
+        assert_eq!(
+            cmd(&["integrity", "--all", "--json"]),
+            Command::Integrity { all: true }
+        );
+        assert!(
+            p(&["reconcile", "--interval", "600"]).is_err(),
+            "needs --watch"
+        );
+        assert!(
+            p(&["reconcile", "--duration", "5"]).is_err(),
+            "needs --watch"
+        );
+        assert!(p(&["reconcile", "--watch", "--interval", "5"]).is_err());
+        assert!(p(&["reconcile", "--watch", "--json"]).is_err());
+        assert!(p(&["changes", "--category", "kernel"]).is_err());
+        assert!(p(&["events", "--category", "cron"]).is_err());
+        assert!(p(&["status", "--full"]).is_err());
+        assert!(p(&["changes", "--all"]).is_err());
     }
 
     #[test]

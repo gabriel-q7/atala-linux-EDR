@@ -25,8 +25,8 @@
 |---|---|---|
 | Inventory and baseline | New systemd unit, new SUID binary, new listening port | 1, 3 |
 | Process events | Exec from `/tmp`, `/dev/shm`, hidden directories; unusual parent-child pairs (e.g. office suite → shell) | 2 |
-| Persistence changes | `~/.config/autostart`, user systemd units, shell rc files, cron, `authorized_keys` | 3 |
-| Integrity | Changed binary in a system path without a package transaction | 3 |
+| Persistence changes | `~/.config/autostart`, user systemd units, shell rc files, cron, `authorized_keys` | 3 **[Implemented]** as recorded changes (`atala changes`); rules are Phase 4 |
+| Integrity | Changed binary in a system path without a package transaction | 3 **[Implemented]** as verdicts (`atala integrity`); rules are Phase 4 |
 | Network | New listener; outbound connection from a process that never had one | 2, 4 |
 
 ## 7.3 Rule model (direction)

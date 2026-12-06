@@ -32,6 +32,12 @@ serde_json = "1.0.154"
 toml = "1.2.3"
 # SHA-256 of configured security-sensitive files (FR-INV-6).
 sha2 = "0.11.0"
+# MD5 only to compare files with dpkg's md5sums lists (Phase 3 integrity);
+# never used as a security digest of Atala's own.
+md-5 = "0.11"
+# Decompress pacman's per-package mtree files (gzip) for integrity checks.
+# Pure-Rust backend (miniz_oxide), no C library.
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 
 [lints]
 workspace = true

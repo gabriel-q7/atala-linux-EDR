@@ -48,6 +48,8 @@ unchanged later.
 - The first snapshot becomes the baseline; `--baseline` replaces it.
 - Periodic collection (option 3) is left to the user for now; a supported
   timer unit can be added in Phase 3 together with reconciliation.
+  (Phase 3 outcome, ADR 0008: `atala reconcile --watch` runs in the
+  foreground; no unit is shipped before Phase 7.)
 
 ## Consequences
 

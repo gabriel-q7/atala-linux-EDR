@@ -77,6 +77,31 @@ operations, no XDP/TC programs that drop packets).
 - Output to the terminal escapes control and bidirectional-override
   characters from collected strings.
 
+### Phase 3 persistence and integrity [Implemented]
+
+Design: [ADR 0008](../adr/0008-persistence-integrity-monitoring.md).
+
+- `atala reconcile` runs as the invoking user, needs no privileges and
+  runs no helper programs. It reads only the fixed catalogue of
+  persistence locations, `inventory.sensitive_paths`, the direct children
+  of `integrity.paths`, and the package databases (pacman `local/`, dpkg
+  `info/`).
+- Directory listings do not follow symbolic links and are bounded in depth
+  (2) and size (`watch.max_entries`, `integrity.max_files`). Digests are
+  bounded by `max_hash_bytes`, and decompressed pacman `mtree` files by
+  64 MiB.
+- File contents are hashed, never stored. From `authorized_keys` only key
+  types, fingerprints and an options flag are kept.
+- A location it cannot read is reported as not observable. It is never
+  treated as empty, so an attacker cannot fake a "removal" by making a
+  directory unreadable. They can still hide later changes there, and
+  `coverage_lost` records that.
+- Nothing is repaired, reinstalled or restored. Verdicts and changes are
+  records only.
+- Trust limits: root can rewrite the package database, Atala's database, or
+  a file and its timestamps. The digest cache keys on ctime, which only
+  root (or a clock change) can reset.
+
 ### Phase 2 runtime events [Implemented]
 
 Design and rationale: [ADR 0006](../adr/0006-sensor-design.md).

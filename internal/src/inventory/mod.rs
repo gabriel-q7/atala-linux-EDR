@@ -75,7 +75,7 @@ impl std::fmt::Display for Source {
 }
 
 /// How completely a source could be collected.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(tag = "state", content = "reason", rename_all = "snake_case")]
 pub enum Coverage {
     Complete,

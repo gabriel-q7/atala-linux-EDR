@@ -45,6 +45,8 @@ pub struct Config {
     pub sensor: Sensor,
     pub collector: Collector,
     pub inventory: Inventory,
+    pub watch: Watch,
+    pub integrity: Integrity,
     pub alerts: Alerts,
     pub ipc: Ipc,
 }
@@ -87,6 +89,8 @@ pub struct Retention {
     pub max_database_mb: u32,
     /// Number of non-baseline inventory snapshots to keep.
     pub snapshots_keep: u32,
+    /// Days to keep persistence and integrity changes (`atala changes`).
+    pub changes_days: u32,
 }
 
 impl Default for Retention {
@@ -96,6 +100,7 @@ impl Default for Retention {
             alerts_days: 90,
             max_database_mb: 256,
             snapshots_keep: 30,
+            changes_days: 90,
         }
     }
 }
@@ -168,6 +173,48 @@ impl Default for Inventory {
             .to_vec(),
             hash_sensitive_files: true,
             max_hash_bytes: 16 * 1024 * 1024,
+        }
+    }
+}
+
+/// Persistence monitoring (`atala reconcile`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Watch {
+    /// Most files inspected per scan across all persistence locations.
+    pub max_entries: u32,
+}
+
+impl Default for Watch {
+    fn default() -> Self {
+        Self {
+            max_entries: 50_000,
+        }
+    }
+}
+
+/// Executable integrity checks against the package database.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Integrity {
+    pub enabled: bool,
+    /// Directories whose direct children are checked.
+    pub paths: Vec<String>,
+    /// Most files checked per scan.
+    pub max_files: u32,
+    /// Files larger than this are reported as too large, not hashed.
+    pub max_hash_bytes: u64,
+}
+
+impl Default for Integrity {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            paths: ["/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin"]
+                .map(String::from)
+                .to_vec(),
+            max_files: 20_000,
+            max_hash_bytes: 256 * 1024 * 1024,
         }
     }
 }
@@ -261,6 +308,7 @@ impl Config {
             1,
             10_000,
         );
+        check_range(&mut e, "retention.changes_days", r.changes_days, 1, 3650);
 
         let s = &self.sensor;
         check_range(
@@ -335,6 +383,34 @@ impl Config {
             if !ok_prefix || has_parent || p.len() > 4096 || p.contains('\0') {
                 e.push(format!(
                     "inventory.sensitive_paths: '{p}' must be absolute or start with '~/', without '..'"
+                ));
+            }
+        }
+
+        check_range(
+            &mut e,
+            "watch.max_entries",
+            self.watch.max_entries,
+            100,
+            1_000_000,
+        );
+        let ig = &self.integrity;
+        check_range(&mut e, "integrity.max_files", ig.max_files, 1, 1_000_000);
+        check_range(
+            &mut e,
+            "integrity.max_hash_bytes",
+            ig.max_hash_bytes,
+            1,
+            1 << 32,
+        );
+        if ig.paths.len() > 64 {
+            e.push("integrity.paths: at most 64 entries are allowed".into());
+        }
+        for p in &ig.paths {
+            let has_parent = p.split('/').any(|c| c == "..");
+            if !p.starts_with('/') || has_parent || p.len() > 4096 || p.contains('\0') {
+                e.push(format!(
+                    "integrity.paths: '{p}' must be an absolute path without '..'"
                 ));
             }
         }

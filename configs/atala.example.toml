@@ -39,6 +39,8 @@ alerts_days = 90
 max_database_mb = 256
 # Inventory snapshots to keep in addition to the baseline.
 snapshots_keep = 30
+# Days to keep persistence and integrity changes ('atala changes').
+changes_days = 90
 
 [sensor]
 # eBPF sensor (Phase 2). Check support with `atala-sensor probe`.
@@ -62,9 +64,11 @@ batch_max_delay_ms = 500
 dedup_window_ms = 1000
 
 [inventory]
-# Interval for periodic reconciliation (seconds). Avoid aggressive polling.
+# Interval for 'atala reconcile --watch' (seconds). Avoid aggressive polling.
 reconcile_interval_s = 900
-# Security-sensitive files whose metadata (and SHA-256) are tracked.
+# Security-sensitive files whose metadata (and SHA-256) are tracked by the
+# inventory and, in addition to the built-in persistence locations, by
+# 'atala reconcile'.
 sensitive_paths = [
   "/etc/passwd",
   "/etc/group",
@@ -77,6 +81,24 @@ sensitive_paths = [
 hash_sensitive_files = true
 # Files larger than this (bytes) are not hashed.
 max_hash_bytes = 16777216
+
+[watch]
+# Most files inspected per reconciliation across all persistence locations
+# (systemd units, autostart, shell startup, cron, SSH keys, sensitive
+# configuration). A location cut off by the limit is reported as not
+# observable, never as emptied.
+max_entries = 50000
+
+[integrity]
+# Compare executables with the package database (pacman: SHA-256,
+# dpkg: MD5). Read-only: nothing is repaired or reinstalled.
+enabled = true
+# Directories whose direct children are checked.
+paths = ["/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin"]
+# Most files checked per reconciliation.
+max_files = 20000
+# Executables larger than this (bytes) are reported as too large.
+max_hash_bytes = 268435456
 
 [alerts]
 # Optional desktop notifications through D-Bus (Phase 5).

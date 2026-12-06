@@ -291,6 +291,22 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
         check("packages", CheckStatus::Ok, managers.join(", "))
     });
 
+    checks.push(match crate::integrity::pkgdb::detect(paths) {
+        Ok(kind) => check(
+            "integrity",
+            CheckStatus::Ok,
+            format!(
+                "{} database: executables can be verified ({})",
+                kind.name(),
+                match kind {
+                    crate::integrity::pkgdb::DbKind::Pacman => "SHA-256",
+                    crate::integrity::pkgdb::DbKind::Dpkg => "MD5, as recorded by dpkg",
+                }
+            ),
+        ),
+        Err(reason) => check("integrity", CheckStatus::Unavailable, reason),
+    });
+
     checks.push(match std::fs::metadata(paths.path("/proc/net/tcp")) {
         Ok(_) => check("sockets", CheckStatus::Ok, "/proc/net readable"),
         Err(e) => check(

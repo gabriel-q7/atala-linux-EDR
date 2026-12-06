@@ -21,7 +21,7 @@ Observe → Collect → Normalize → Analyze → Alert
 
 | Stage | Meaning | Status |
 |---|---|---|
-| Observe | Read-only host inspection [Implemented, on demand]; kernel instrumentation (eBPF tracepoints) | [Implemented] Phase 2 (validated on 6.12; other kernels untested) |
+| Observe | Read-only host inspection [Implemented, on demand]; persistence and integrity reconciliation [Implemented, Phase 3]; kernel instrumentation (eBPF tracepoints) | [Implemented] Phase 2 (validated on 6.12; other kernels untested) |
 | Collect | Bounded transport of observations to the analysis process | [Implemented] Phase 2 (`atala events collect`) |
 | Normalize | Convert raw observations into a versioned event schema | [Implemented] Phase 2 (`atala.event/v1`) |
 | Analyze | Deterministic rules, baselines and correlation | [Planned] Phase 4 |
@@ -72,6 +72,7 @@ Out of scope (now and by policy):
 | SQLite snapshots, baseline, retention, size cap | [Implemented] |
 | `atala status`, `health`, `inventory`, `config validate`, `version`, `help` | [Implemented] |
 | Runtime events: eBPF sensor, collector, `atala events` (Phase 2) | [Implemented] (KVM guest, kernel 6.12) |
+| Persistence and integrity monitoring: `atala reconcile`, `changes`, `integrity` (Phase 3) | [Implemented] (fixtures; one pacman host) |
 | Detection or alerting | [Planned] |
 
 `atala status` prints `Monitoring: INACTIVE` unless a sensor session is

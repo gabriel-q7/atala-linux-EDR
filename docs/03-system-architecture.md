@@ -119,13 +119,17 @@ to Rust crates and modules is described in
                                   ├─ inventory    /proc, /etc, systemctl, package DBs
                                   ├─ collector    socket, peer check, bounded queue, batches
                                   ├─ event_store  sessions, events, retention
+                                  ├─ watch        persistence catalogue scan, reconcile
+                                  ├─ integrity    executables vs. pacman/dpkg records
+                                  ├─ watch_store  scans, latest state, changes, digest cache
                                   ├─ storage      SQLite (~/.local/state/atala/atala.db)
                                   └─ health       capability checks
           atala-protocol (internal/protocol): event schema, framing, peer creds,
           raw decoding, normalization, tracefs parsing, kernel probe
 ```
 
-- Inventory runs on demand (ADR 0005). Runtime events are recorded while
+- Inventory and reconciliation (`atala reconcile`, ADR 0008) run on
+  demand; `atala reconcile --watch` repeats it in the foreground. Runtime events are recorded while
   `atala events collect` (user) and `atala-sensor run` (root, then
   `nobody`) both run (ADR 0006). There is still no `atalad`.
 - `atala-core` holds all logic; `cmd/atala` parses arguments and renders
@@ -140,5 +144,6 @@ to Rust crates and modules is described in
 
 - When `atalad` is introduced (Phases 1–2 use the CLI, ADR 0005, ADR 0006).
 - Whether JSON frames on the sensor socket are fast enough (ADR 0006).
-- Whether file-integrity events use fanotify, eBPF LSM hooks or periodic
-  reconciliation only, given privilege and portability costs.
+- Whether file-change events (fanotify or eBPF) are added to the periodic
+  reconciliation of Phase 3 (ADR 0008), given privilege and portability
+  costs.

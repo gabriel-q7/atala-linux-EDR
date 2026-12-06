@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Phase 3: persistence and integrity monitoring
+
+- `atala reconcile`: scans a fixed catalogue of persistence locations
+  (systemd system and user units, `*.wants/` links, drop-ins and generators;
+  XDG autostart; shell startup files; cron and at; SSH `authorized_keys` and
+  `rc`; security-sensitive configuration plus `inventory.sensitive_paths`).
+  It compares the result with the stored state and records added, removed
+  and modified files. `--watch` repeats it every
+  `inventory.reconcile_interval_s`. The first run is adopted as the
+  reference without reporting changes.
+- Locations that cannot be read completely are reported as not observable.
+  Their last known state is kept, and `coverage_lost` and
+  `coverage_restored` are recorded instead of false removals.
+- `authorized_keys` changes are reported by key type and OpenSSH SHA-256
+  fingerprint. Comments and option text are never kept.
+- Executable integrity: the direct children of `integrity.paths` are
+  compared with pacman `mtree` SHA-256 digests or dpkg `md5sums`. Verdicts:
+  verified, modified, unowned, unverifiable, unreadable, too large,
+  missing. Digests are cached by inode, size and timestamps (`--full`
+  ignores the cache). rpm is reported as unsupported.
+- `atala changes [--category C]... [--limit N]` and `atala integrity
+  [--all]`. `atala status` shows the last reconciliation; `atala health`
+  has an `integrity` check.
+- Storage schema v3 (`watch_scans`, `watch_state`, `watch_targets`,
+  `changes`, `integrity_cache`); v1 and v2 databases are migrated.
+- Configuration: `[watch] max_entries`, `[integrity] enabled, paths,
+  max_files, max_hash_bytes`, `retention.changes_days`.
+- ADR 0008. `tests/atomic/curated.toml` records the expected Phase 3
+  outcome (`expect_phase3`) of the persistence atomics. These are
+  predictions, not runs.
+- Dependencies: `md-5` (to compare with dpkg lists) and `flate2` with its
+  pure-Rust backend (pacman `mtree` files).
+
 ### Added — test scenarios
 
 - ADR 0007 (Provisional): Atomic Red Team atomics may be used as VM test
