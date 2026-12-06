@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — test scenarios
+
+- ADR 0007 (Provisional): Atomic Red Team atomics may be used as VM test
+  scenarios, only from a reviewed allowlist at a pinned commit, with
+  loopback overrides and snapshot revert.
+- `tests/atomic/curated.toml`: 19 allowlisted atomics with the expected
+  Phase 2 outcome and later signal for each (trigger, blind spot, control,
+  load), 9 reviewed exclusions, and SHA-256 of the pinned files. No runner
+  yet; nothing has been run.
+
 ### Added — Phase 2: runtime event collection
 
 - `atala-sensor` (`sensor/rust`): `probe` (file-based kernel capability

@@ -35,7 +35,12 @@ reported as passing.
 
 Real malware, ransomware, exploits or destructive payloads are never used.
 Scenarios are benign imitations (e.g. a script that copies itself into
-`~/.config/autostart`), documented in `tests/fixtures/` [Planned].
+`~/.config/autostart`), documented in `tests/fixtures/` [Planned], or
+Atomic Red Team atomics reviewed and listed by GUID in
+[tests/atomic/curated.toml](../tests/atomic/curated.toml) at a pinned commit
+([ADR 0007](../adr/0007-atomic-red-team-scenarios.md)); the runner is
+[Planned]. Results are reported for the listed atomics only, never as an
+overall ATT&CK coverage figure.
 
 ## 8.3 VM workflow [Implemented: tooling]
 

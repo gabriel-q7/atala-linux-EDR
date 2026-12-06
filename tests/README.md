@@ -16,6 +16,7 @@ Test strategy: [docs/08-testing-strategy.md](../docs/08-testing-strategy.md).
 | `security/` | IPC peer/size checks, malformed input, privilege review scripts | [Planned] Phase 6 |
 | `performance/` | Benchmark scenarios driving `automation/benchmarking/` | [Planned] Phase 6 |
 | `fixtures/` | Benign synthetic scenarios and sample data | [Planned] |
+| [atomic/curated.toml](atomic/curated.toml) | Allowlist of Atomic Red Team atomics (pinned commit, SHA-256, overrides, expected outcome per phase); see [ADR 0007](../adr/0007-atomic-red-team-scenarios.md) | List [Implemented]; runner [Planned] |
 
 Directories marked [Planned] are created with their first test.
 
@@ -34,5 +35,6 @@ tests/integration/test-automation.sh   # TAP directly
   `ATALA_VM_DIR` are redirected).
 - Each test states its expectation; the runner records expected vs. actual.
 - No real malware or exploits. Synthetic scenarios must be benign and run
-  only in disposable VMs when they imitate attacker behaviour.
+  only in disposable VMs when they imitate attacker behaviour. Atomic Red
+  Team atomics are allowed only if listed in `atomic/curated.toml`.
 - A skipped test is reported as SKIP with a reason, never as a pass.

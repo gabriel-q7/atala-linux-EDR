@@ -69,7 +69,7 @@ REQUIRED=(
   adr/README.md adr/0001-implementation-language.md adr/0002-ebpf-framework.md
   adr/0003-local-ipc.md adr/0004-storage-engine.md
   cmd/atala/Cargo.toml cmd/atala/src/main.rs internal/Cargo.toml internal/src/lib.rs
-  adr/0005-on-demand-inventory.md adr/0006-sensor-design.md
+  adr/0005-on-demand-inventory.md adr/0006-sensor-design.md adr/0007-atomic-red-team-scenarios.md
   internal/protocol/Cargo.toml internal/protocol/src/lib.rs
   sensor/common/Cargo.toml sensor/common/src/lib.rs
   sensor/ebpf/Cargo.toml sensor/ebpf/src/main.rs

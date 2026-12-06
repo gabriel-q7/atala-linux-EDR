@@ -1,0 +1,338 @@
+# Curated Atomic Red Team (ART) atomics for Atala VM tests.
+#
+# Decision and rules: adr/0007-atomic-red-team-scenarios.md
+# STATUS: reviewed list only. No runner exists yet and nothing has been run.
+#
+# Only atomics listed under [[atomic]] may be executed, only in a disposable
+# KVM guest, only at the pinned commit below. Revert the VM snapshot after
+# each run; ART cleanup commands are not relied on.
+#
+# Fields
+#   guid            ART auto_generated_guid (stable identifier)
+#   technique       ATT&CK technique id
+#   test            1-based index of the test in the technique YAML (informative;
+#                   the GUID is authoritative)
+#   name            ART test name
+#   root            executor.elevation_required
+#   sensor_sources  Atala sensor sources that must be enabled for the
+#                   Phase 2 expectation ("network" is off by default)
+#   overrides       input arguments replacing ART defaults (no network, loopback)
+#   expect_phase2   what Atala should show today (sensor events / inventory),
+#                   recorded before running
+#   expect_later    signal expected once later phases land
+#   role            "trigger"   should eventually raise an alert
+#                   "blind-spot" documents a known gap; a miss is expected
+#                   "control"   must never alert
+#                   "load"      event-storm scenario for drop accounting
+
+[source]
+repository = "https://github.com/redcanaryco/atomic-red-team"
+commit = "a0e3f9bc69fed2fd711bd1f1aa87a40c33482fe6"
+reviewed = "2026-12-06"
+license = "MIT"
+
+# SHA-256 of the pinned files, verified by the runner after download.
+[source.sha256]
+"atomics/T1003.008/T1003.008.yaml" = "1ffdbc515bca1ab79da13ca66fadc28a3bddce789eba7181f005c19970534ae9"
+"atomics/T1046/T1046.yaml" = "40c2823cc8652a360fe48c387e011160f00e200b1714181e4b497a93c0be2ba2"
+"atomics/T1053.003/T1053.003.yaml" = "4d80d0dfea7d7297aa32bd4a1937cbece61c96a77c28f7a22f8a3c529770319c"
+"atomics/T1059.004/T1059.004.yaml" = "2a26f69f3fdcf6f3f2135d4405a184cfd365ed662c42f71fd4a1aa978b018021"
+"atomics/T1070.003/T1070.003.yaml" = "56534665c9e374a2a3094b9b7092d0149e84a1131e0d197b9a48aa9f3a131394"
+"atomics/T1082/T1082.yaml" = "227c971954b4da7bcac0ebc5b6e04644298bc7aa62a5a56df96c0904c0eb3e06"
+"atomics/T1098.004/T1098.004.yaml" = "a5cb55ee0288d0d752397f115bb6c836ba06bd4588ea0462b4ece1b079836cb0"
+"atomics/T1105/T1105.yaml" = "d640beaa6b6544f452d0f3dbf957f3138adb4a148b9d51df746197a781e519aa"
+"atomics/T1105/src/atomic.sh" = "2eda85e8a3f6f8a3f211d114c2ee5e4aa0532e704e265a446b9e4437347d7e10"
+"atomics/T1136.001/T1136.001.yaml" = "397dee40e2822730f97e9a5e9048ce22139e2d600bb11d5eb04e4375dc258cdc"
+"atomics/T1543.002/T1543.002.yaml" = "41d9b564287af811c0ab00435f85c24283407c65ad4f9d1b3489c5de2d31548a"
+"atomics/T1546.004/T1546.004.yaml" = "b9de63a321fa88e34fba1fc70d84440691a2552cd0b822261782fe68893012a2"
+"atomics/T1548.001/T1548.001.yaml" = "7293e124172dc6ebe02e24fc2f6d022c59a1484443e08433ef338a3231a537df"
+"atomics/T1564.001/T1564.001.yaml" = "0fc9a300e42f1bf45a405c62f70c636d49c06d4f75945af0d245b90a044b29a4"
+"atomics/T1574.006/T1574.006.yaml" = "a01e405b05065f2b5182875c0d45c45004bad5638538e41834e1d8000155d902"
+"atomics/T1574.006/src/Linux/T1574.006.c" = "7a57f1d6895942ebfd24dbefe2045d485d4022504b243573994a1a71723d0f02"
+
+# --- Persistence ----------------------------------------------------------------
+
+[[atomic]]
+guid = "40d8eabd-e394-46f6-8785-b9bfa1d011d2"
+technique = "T1136.001"
+test = 1
+name = "Create a user account on a Linux system"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of useradd; inventory: new account evil_user, /etc/passwd SHA-256 changed"
+expect_later = "Phase 3-4: new local account vs. baseline"
+role = "trigger"
+
+[[atomic]]
+guid = "d9e4f24f-aa67-4c6e-bcbf-85622b697a7c"
+technique = "T1543.002"
+test = 1
+name = "Create Systemd Service"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of systemctl and /bin/touch (child of systemd); inventory: new unit art-systemd-service.service, enabled"
+expect_later = "Phase 3: systemd service change; Phase 4: new system unit vs. baseline"
+role = "trigger"
+
+[[atomic]]
+guid = "435057fb-74b1-410e-9403-d81baf194f75"
+technique = "T1053.003"
+test = 1
+name = "Cron - Replace crontab with referenced file"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of crontab only; crontab contents are not inventoried"
+expect_later = "Phase 3: user crontab change"
+role = "trigger"
+
+[[atomic]]
+guid = "078e69eb-d9fb-450e-b9d0-2e118217c846"
+technique = "T1053.003"
+test = 3
+name = "Cron - Add script to /etc/cron.d folder"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "nothing: the write is a shell redirection (no exec); /etc/cron.d is not in sensitive_paths"
+expect_later = "Phase 3: new file in /etc/cron.d"
+role = "trigger"
+
+[[atomic]]
+guid = "342cc723-127c-4d3a-8292-9c0c6b4ecadc"
+technique = "T1098.004"
+test = 1
+name = "Modify SSH Authorized Keys"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of cat; inventory: ~/.ssh/authorized_keys mtime changes, SHA-256 unchanged (same content rewritten); create the file in the VM image first"
+expect_later = "Phase 3: authorized_keys change (decide whether a rewrite with identical content alerts)"
+role = "trigger"
+
+[[atomic]]
+guid = "0a898315-4cfa-4007-bafe-33a4646d115f"
+technique = "T1546.004"
+test = 2
+name = "Add command to .bashrc"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "nothing: shell redirection, ~/.bashrc not in sensitive_paths"
+expect_later = "Phase 3: shell rc file change"
+role = "trigger"
+
+[[atomic]]
+guid = "39cb0e67-dd0d-4b74-a74b-c072db7ae991"
+technique = "T1574.006"
+test = 1
+name = "Shared Library Injection via /etc/ld.so.preload"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of sudo and sh; inventory: /etc/ld.so.preload appears with new SHA-256. Library is built with gcc in the preparation step"
+expect_later = "Phase 3-4: ld.so.preload created or changed"
+role = "trigger"
+
+# --- Privilege escalation ---------------------------------------------------------
+
+[[atomic]]
+guid = "759055b3-3885-4582-a8ec-c00c9d64dd79"
+technique = "T1548.001"
+test = 3
+name = "Set a SetUID flag on file"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of touch, chown, chmod (no arguments, so the setuid change itself is invisible)"
+expect_later = "needs a SUID scan or permission-change events; not on the roadmap yet"
+role = "blind-spot"
+
+[[atomic]]
+guid = "1ac3272f-9bcf-443a-9888-4b1d3de785c1"
+technique = "T1548.001"
+test = 8
+name = "Provide the SetUID capability to a file"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of touch, sudo, setcap; exec of setcap is itself rare on a workstation"
+expect_later = "Phase 4: exec of setcap outside package transactions"
+role = "trigger"
+
+# --- Execution ----------------------------------------------------------------------
+
+[[atomic]]
+guid = "7e7ac3ed-f795-4fa5-b711-09d6fbe9b873"
+technique = "T1059.004"
+test = 1
+name = "Create and Execute Bash Shell Script"
+root = false
+sensor_sources = ["process_exec"]
+overrides = { host = "127.0.0.1" }
+expect_phase2 = "exec of sh, chmod, sh, ping; script path /tmp/art.sh is an argument, so it is not visible"
+expect_later = "interpreter running a /tmp script stays invisible while arguments are not collected"
+role = "blind-spot"
+
+[[atomic]]
+guid = "8cd1947b-4a54-41fb-b5ea-07d0ace04f81"
+technique = "T1059.004"
+test = 5
+name = "New script file in the tmp directory"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of mktemp, bash, id; lineage bash -> id"
+expect_later = "same blind spot as 7e7ac3ed for the script path"
+role = "blind-spot"
+
+[[atomic]]
+guid = "ee72b37d-b8f5-46a5-a9e7-0ff50035ffd5"
+technique = "T1059.004"
+test = 14
+name = "Shell Creation using awk command"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of awk, then sh with parent awk (lineage from fork records)"
+expect_later = "Phase 4: unusual parent-child pair (awk -> sh)"
+role = "trigger"
+
+[[atomic]]
+guid = "bdc373c5-e9cf-4563-8a7b-a9ba720a90f3"
+technique = "T1105"
+test = 27
+name = "Linux Download File and Run"
+root = false
+sensor_sources = ["process_exec", "network"]
+# Served inside the guest from the pinned atomics/T1105/src/atomic.sh.
+overrides = { remote_url = "http://127.0.0.1:8000/atomic.sh" }
+expect_phase2 = "exec of curl, TCP connect from curl to 127.0.0.1:8000, exec of chmod and bash"
+expect_later = "Phase 4: download -> execute correlation (needs file events to link the file)"
+role = "trigger"
+
+# --- Credential access / defence evasion (blind spots) ---------------------------------
+
+[[atomic]]
+guid = "3723ab77-c546-403c-8fb4-bb577033b235"
+technique = "T1003.008"
+test = 1
+name = "Access /etc/shadow (Local)"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of sudo, cat; reading /etc/shadow is not observed (no file-access events)"
+expect_later = "not covered by any planned phase"
+role = "blind-spot"
+
+[[atomic]]
+guid = "a934276e-2be5-4a36-93fd-98adbb5bd4fc"
+technique = "T1070.003"
+test = 1
+name = "Clear Bash history (rm)"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of rm; target path is an argument, not visible"
+expect_later = "not covered by any planned phase"
+role = "blind-spot"
+
+[[atomic]]
+guid = "61a782e5-9a19-40b5-8ba4-69a4b9f3d7be"
+technique = "T1564.001"
+test = 1
+name = "Create a hidden file in a hidden directory"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of mkdir only"
+expect_later = "Phase 4 rule 'exec from hidden directory' needs a follow-up exec; this atomic alone should not alert"
+role = "blind-spot"
+
+# --- Discovery / load ---------------------------------------------------------------------
+
+[[atomic]]
+guid = "68e907da-2539-48f6-9fc9-257a78c05540"
+technique = "T1046"
+test = 1
+name = "Port Scan"
+root = false
+sensor_sources = ["network"]
+# Default host is 192.168.1.1; never scan anything but loopback.
+overrides = { host = "127.0.0.1" }
+expect_phase2 = "about 65,535 TCP connect attempts from bash; drop counters reported by `atala events sessions`"
+expect_later = "Phase 6: event-storm evidence (bounded memory, drops counted at each stage)"
+role = "load"
+
+[[atomic]]
+guid = "486e88ea-4f56-470f-9b57-3f4d73f39133"
+technique = "T1082"
+test = 8
+name = "Hostname Discovery"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of hostname"
+expect_later = "must never alert"
+role = "control"
+
+[[atomic]]
+guid = "3a53734a-9e26-4f4b-ad15-059e767f5f14"
+technique = "T1059.004"
+test = 13
+name = "Current kernel information enumeration"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of uname"
+expect_later = "must never alert"
+role = "control"
+
+# --- Reviewed and excluded -------------------------------------------------------------------
+
+[[excluded]]
+guid = "38deee99-fd65-4031-bec8-bfa4f9f26146"
+technique = "T1485"
+reason = "destructive: overwrites a file with dd"
+
+[[excluded]]
+guid = "553b39f9-1e8c-47b1-abf5-8daf7b0391e9"
+technique = "T1070.003"
+reason = "destructive: prunes Docker containers and truncates their logs"
+
+[[excluded]]
+guid = "d0c88567-803d-4dca-99b4-7ce65e7b257c"
+technique = "T1059.004"
+reason = "pipes a script from the internet into bash at run time"
+
+[[excluded]]
+guid = "46274fc6-08a7-4956-861b-24cbbaa0503c"
+technique = "T1059.004"
+reason = "downloads and runs a third-party SUID harvesting tool"
+
+[[excluded]]
+guid = "a2b35a63-9df1-4806-9a4d-5fe0500845f2"
+technique = "T1059.004"
+reason = "downloads and runs LinEnum (third-party tool)"
+
+[[excluded]]
+guid = "fca246a8-a585-4f28-a2df-6495973976a1"
+technique = "T1059.004"
+reason = "curl | bash from a remote URL; duplicate of bdc373c5 with a local override"
+
+[[excluded]]
+guid = "0fc6e977-cb12-44f6-b263-2824ba917409"
+technique = "T1105"
+reason = "rsync/scp/sftp atomics (also 3180f7d5, 83a49600, b9d22b9a, f564c297, 0139dba1) need a second SSH host"
+
+[[excluded]]
+guid = "515942b0-a09f-4163-a7bb-22fefb6f185f"
+technique = "T1046"
+reason = "nmap SYN scan of a network range; 68e907da covers connect scans on loopback"
+
+[[excluded]]
+guid = "c33f3d80-5f04-419b-a13a-854d1cbdbf3a"
+technique = "T1037.004"
+reason = "rc.common is macOS-oriented; rc.local (126f71af) is a candidate for Phase 3"

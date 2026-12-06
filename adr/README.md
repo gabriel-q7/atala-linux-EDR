@@ -25,6 +25,7 @@ style with sections required by `check-repo.sh`:
 | [0004](0004-storage-engine.md) | Storage engine | Accepted (Phases 1–2) |
 | [0005](0005-on-demand-inventory.md) | On-demand inventory without a daemon (Phase 1) | Accepted (Phase 1) |
 | [0006](0006-sensor-design.md) | Sensor design for Phase 2 | Accepted (Phase 2; validated on kernel 6.12) |
+| [0007](0007-atomic-red-team-scenarios.md) | Atomic Red Team as a source of test scenarios | Provisional (list reviewed, nothing run) |
 
 SQLite (ADR 0004) is implemented and tested in Phases 1–2, and the Unix
 socket transport (ADR 0003) in Phase 2. The Aya loader and Rust eBPF
