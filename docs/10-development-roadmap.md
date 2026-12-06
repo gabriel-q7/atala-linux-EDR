@@ -35,16 +35,28 @@ Not in Phase 1 (deliberately): baseline comparison/diff (Phase 3–4),
 periodic collection (Phase 3), Flatpak/Snap packages, NSS accounts beyond
 `/etc/passwd`, Unix domain sockets.
 
-## Phase 2 — Runtime event collection [Planned]
+## Phase 2 — Runtime event collection [Implemented; kernel path Unvalidated]
 
-- Spike first: Aya prototype attaching to `sched_process_exec` in a VM;
-  compare Rust vs. C eBPF programs (ADR 0002 validation).
-- `atala-sensor` with kernel capability discovery.
-- Process execution and termination events; parent-child relationships.
-- Selected network events.
-- Event normalization and versioned schema.
-- Bounded event transport over Unix sockets (ADR 0003); drop accounting.
-- CLI: `atala events`.
+Design: [ADR 0006](../adr/0006-sensor-design.md).
+
+- `atala-sensor` with kernel capability discovery (`probe`, file-based,
+  validated as root in a KVM guest).
+- eBPF tracepoint programs in Rust (aya-ebpf), offsets from tracefs (no
+  CO-RE, no BTF requirement).
+- Process exec and exit events; parent-child relationships from fork
+  records with a `/proc` fallback.
+- Selected network events: TCP connect attempts and listens.
+- Normalized, versioned event schema (`atala.event/v1`).
+- Bounded transport over a Unix socket with peer-credential checks and
+  64 KiB frames (ADR 0003); drop accounting at four stages.
+- Unprivileged collector and event storage (schema v2, retention, size cap).
+- CLI: `atala events`, `atala events collect`, `atala events sessions`;
+  `status` and `health` report sensor support and sessions.
+- KVM test harness (`make test-sensor-vm`).
+
+Still open before Phase 2 is validated: link the eBPF object (needs
+`bpf-linker`), pass `make test-sensor-vm` in run mode, and repeat on other
+kernels. The Rust-vs-C comparison from ADR 0002 was not done.
 
 ## Phase 3 — Persistence and integrity monitoring [Planned]
 
@@ -96,7 +108,7 @@ periodic collection (Phase 3), Flatpak/Snap packages, NSS accounts beyond
 | `atala health` | 1 | [Implemented] |
 | `atala inventory` (+ `snapshot`, `snapshots`) | 1 | [Implemented] |
 | `atala config validate` | 1 | [Implemented] |
-| `atala events` | 2 | [Planned] |
+| `atala events` (+ `collect`, `sessions`) | 2 | [Implemented] |
 | `atala alerts`, `atala alerts show <id>` | 4 | [Planned] |
 | `atala rules list` | 4 | [Planned] |
 | `atala diagnostics` | 5 | [Planned] |

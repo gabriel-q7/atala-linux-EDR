@@ -1,0 +1,21 @@
+[package]
+name = "atala-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Atala event schema, sensor IPC framing and kernel capability discovery"
+publish = false
+
+[dependencies]
+# Kernel/user-space record layout.
+atala-sensor-common = { path = "../../sensor/common" }
+# Versioned event schema and JSON frames (ADR 0003).
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+# SO_PEERCRED and clocks without `unsafe` in this repository.
+rustix = { version = "1.1.6", features = ["net", "process", "time"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "atala-sensor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Atala's privileged eBPF loader: observation only"
+publish = false
+
+[[bin]]
+name = "atala-sensor"
+path = "src/main.rs"
+
+[dependencies]
+# Event schema, framing, kernel probe and layout (shared with the collector).
+atala-protocol = { path = "../../internal/protocol" }
+atala-sensor-common = { path = "../common" }
+# eBPF loader in safe Rust (ADR 0002). 0.13 is the newest release that
+# supports the workspace MSRV (1.85).
+aya = { version = "0.13.1", default-features = false }
+# Dropping to an unprivileged user after attach (setgroups/setgid/setuid).
+nix = { version = "0.30", default-features = false, features = ["user"] }
+# Clocks, RLIMIT_MEMLOCK and PR_SET_NO_NEW_PRIVS without unsafe code.
+rustix = { version = "1.1.6", features = ["process", "thread", "time"] }
+serde_json = "1.0.154"
+
+[lints]
+workspace = true

@@ -69,7 +69,9 @@ unchanged later.
 ## Validation still required
 
 1. Phase 2: decide whether `atalad` starts with the sensor or the CLI keeps
-   talking to the database directly for read-only queries.
+   talking to the database directly for read-only queries. Decided in
+   [ADR 0006](0006-sensor-design.md): no `atalad` yet; the collector is a
+   foreground CLI command and read-only queries open the database directly.
 2. Snapshot cost. Observed once on the development host (2026-12-06, release
    build, unprivileged): about 1.5 s per snapshot, of which about 1.4 s is the
    two `systemctl` queries per scope; the other six sources together took

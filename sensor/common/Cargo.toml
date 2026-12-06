@@ -1,0 +1,16 @@
+[package]
+name = "atala-sensor-common"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Record layout shared by Atala's eBPF programs and user space"
+publish = false
+
+# No dependencies: this crate is compiled for both the host and
+# bpfel-unknown-none.
+[dependencies]
+
+[lints]
+workspace = true

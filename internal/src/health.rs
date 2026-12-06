@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use atala_protocol::kernel;
+
 use crate::config::{ConfigError, LoadedConfig};
 use crate::inventory::packages;
 use crate::platform::{self, HostPaths};
@@ -84,6 +86,7 @@ fn storage_check(state_dir: Option<&Path>, max_mb: u32) -> Check {
             store.list_snapshots(),
         ) {
             (Ok(qc), Ok(size), Ok(snaps)) if qc == "ok" => {
+                let events = store.event_count().unwrap_or(0);
                 let size_mb = size / (1024 * 1024);
                 let status = if size_mb >= u64::from(max_mb) {
                     CheckStatus::Degraded
@@ -99,7 +102,7 @@ fn storage_check(state_dir: Option<&Path>, max_mb: u32) -> Check {
                     "storage",
                     status,
                     format!(
-                        "{}: {} snapshots, {baseline}, {size_mb} of {max_mb} MB",
+                        "{}: {} snapshots, {baseline}, {events} events, {size_mb} of {max_mb} MB",
                         store.path().display(),
                         snaps.len()
                     ),
@@ -116,6 +119,93 @@ fn storage_check(state_dir: Option<&Path>, max_mb: u32) -> Check {
             _ => check("storage", CheckStatus::Error, "unexpected storage state"),
         },
         Err(e) => check("storage", CheckStatus::Error, e.to_string()),
+    }
+}
+
+pub use atala_protocol::kernel::KernelCapabilities;
+
+/// Probe the kernel for sensor support (reads files only).
+pub fn probe_kernel(paths: &HostPaths) -> KernelCapabilities {
+    kernel::probe(&paths.path("/"))
+}
+
+/// Kernel support for the sensor, as far as an unprivileged probe can tell.
+pub fn sensor_check(k: &kernel::KernelCapabilities) -> Check {
+    let release = k.kernel_release.as_deref().unwrap_or("unknown");
+    match k.kernel_supported {
+        Some(false) => {
+            return check(
+                "kernel_sensor",
+                CheckStatus::Unavailable,
+                format!(
+                    "kernel {release} is older than {}.{} (no BPF ring buffer)",
+                    kernel::MIN_KERNEL.0,
+                    kernel::MIN_KERNEL.1
+                ),
+            );
+        }
+        None => {
+            return check(
+                "kernel_sensor",
+                CheckStatus::Unavailable,
+                "kernel version unknown",
+            );
+        }
+        Some(true) => {}
+    }
+    if k.tracefs.is_none() && k.tracefs_unreadable.is_none() {
+        return check(
+            "kernel_sensor",
+            CheckStatus::Unavailable,
+            format!("kernel {release}: tracefs is not mounted"),
+        );
+    }
+    let mut detail = format!("kernel {release} supports the sensor");
+    if k.lockdown.as_deref() == Some("confidentiality") {
+        return check(
+            "kernel_sensor",
+            CheckStatus::Degraded,
+            format!("{detail}, but lockdown=confidentiality blocks reading exec paths"),
+        );
+    }
+    if k.can_load_bpf() {
+        detail.push_str("; this process could load it");
+    } else {
+        detail.push_str("; loading needs root (sudo atala-sensor probe for details)");
+    }
+    check("kernel_sensor", CheckStatus::Ok, detail)
+}
+
+/// Whether a sensor is currently connected to a collector.
+fn monitoring_check(state_dir: Option<&Path>) -> Check {
+    let sessions = state_dir
+        .and_then(|d| Store::open_read_only(d).ok().flatten())
+        .and_then(|s| s.list_sessions(1).ok())
+        .unwrap_or_default();
+    match sessions.first() {
+        Some(s) if s.ended_at.is_none() => check(
+            "monitoring",
+            CheckStatus::Ok,
+            format!(
+                "sensor session #{} active since {} ({} events stored)",
+                s.id, s.started_at, s.counters.events_stored
+            ),
+        ),
+        Some(s) => check(
+            "monitoring",
+            CheckStatus::Unavailable,
+            format!(
+                "no sensor connected; last session #{} ended {} ({})",
+                s.id,
+                s.ended_at.as_deref().unwrap_or("?"),
+                s.end_reason.as_deref().unwrap_or("unknown reason")
+            ),
+        ),
+        None => check(
+            "monitoring",
+            CheckStatus::Unavailable,
+            "no sensor session recorded (see 'atala events collect')",
+        ),
     }
 }
 
@@ -222,16 +312,8 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
     };
     checks.push(storage_check(state_dir.as_deref(), max_mb));
 
-    checks.push(check(
-        "kernel_sensor",
-        CheckStatus::Unavailable,
-        "not implemented (planned for Phase 2)",
-    ));
-    checks.push(check(
-        "monitoring",
-        CheckStatus::Unavailable,
-        "no continuous monitoring; inventory runs only on demand",
-    ));
+    checks.push(sensor_check(&probe_kernel(paths)));
+    checks.push(monitoring_check(state_dir.as_deref()));
 
     let overall = checks
         .iter()

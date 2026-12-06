@@ -3,7 +3,8 @@
 Atala monitors the computer of the person who installs it. That makes it a
 sensitive data collector by nature. This policy defines what it may and may
 not collect. On-demand inventory is **[Implemented]** (Phase 1); runtime
-event collection is **[Planned]**. The policy applies to both.
+event collection is **[Implemented]** in user space (Phase 2; the kernel load
+path is still unvalidated, ADR 0006). The policy applies to both.
 
 ## 9.1 Commitments
 
@@ -39,7 +40,11 @@ window. It is `false` in [configs/atala.example.toml](../configs/atala.example.t
 
 | Data | Purpose | Phase |
 |---|---|---|
-| Process metadata: PID, PPID, UID, `comm` name, state, executable path, start time | Process trees, exec-from-temp detection | 1 **[Implemented]**; exit events 2 |
+| Process metadata: PID, PPID, UID, `comm` name, state, executable path, start time | Process trees, exec-from-temp detection | 1 **[Implemented]** |
+| Exec events: time, PID, thread ID, PPID (and how it was determined), UID, GID, `comm`, the executable path passed to `execve` (first 256 bytes). No arguments, no environment | Process trees, exec-from-temp detection | 2 **[Implemented]** |
+| Exit events: time, PID, PPID, UID, GID, `comm` (no exit code) | Process lifetimes | 2 **[Implemented]** |
+| Network events: TCP connect attempts and listens with local/remote address and port, and the process fields above. No payloads, no DNS names, no UDP | Unusual connection / new listener detection | 2 **[Implemented]** |
+| Sensor sessions: start/end time, sensor version, sources, kernel capability report, drop counters | Showing blind spots | 2 **[Implemented]** |
 | Account metadata: user/group names, IDs, home, shell, group members (no hashes, no GECOS/real names; `/etc/shadow` never read) | New-account and privilege detection | 1 **[Implemented]** |
 | systemd unit metadata: name, scope, unit-file state, load/active/sub state, unit file path (no descriptions) | Persistence detection | 1 **[Implemented]**; autostart 3 |
 | Package names and versions (pacman, dpkg, rpm) | Integrity context | 1 **[Implemented]** |
@@ -54,16 +59,18 @@ window. It is `false` in [configs/atala.example.toml](../configs/atala.example.t
 | Inventory snapshots | newest 30 plus the baseline (`retention.snapshots_keep`) **[Implemented]** |
 | Database size | capped at 256 MB; new snapshots refused above it (`retention.max_database_mb`) **[Implemented]** |
 | Baseline | until replaced (`atala inventory snapshot --baseline`) or deleted by the user **[Implemented]** |
-| Raw events | 7 days [Planned] |
+| Runtime events | 7 days (`retention.events_days`), pruned when the collector starts and every 10 minutes; counted against `max_database_mb`, above which new events are counted as dropped, not stored **[Implemented]** |
 | Alerts | 90 days [Planned] |
 | Diagnostics/evidence produced by automation | until deleted by the user (`results/`, git-ignored) |
 
-Phase 1 storage: each user's own database at
+Storage: each user's own database at
 `~/.local/state/atala/atala.db` (or `$XDG_STATE_HOME/atala/`), directory
 `0700`, file `0600`; Atala refuses a state directory other users can access.
 Root uses `/var/lib/atala`. Delete all stored data with
-`rm -r ~/.local/state/atala`. In later phases retention will be enforced by
-`atalad` for the system-wide database.
+`rm -r ~/.local/state/atala`. The collector socket lives in
+`$XDG_RUNTIME_DIR/atala/` (`0700`, socket `0600`) and is removed when the
+collector exits. In later phases retention will be enforced by `atalad` for
+the system-wide database.
 
 ## 9.5 Development automation
 

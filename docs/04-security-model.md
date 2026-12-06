@@ -51,8 +51,8 @@ or `yes`, `PrivateTmp=yes`, `PrivateNetwork=yes` for the sensor,
 
 | Operation | Who | Why | Status |
 |---|---|---|---|
-| Load and attach observational eBPF programs | sensor | Runtime visibility of exec/exit/network | [Planned] Phase 2 |
-| Read BPF maps and ring buffers | sensor | Receive events and drop counters | [Planned] Phase 2 |
+| Load and attach observational eBPF programs | sensor | Runtime visibility of exec/exit/network | Phase 2 [Implemented]; kernel path [Unvalidated] |
+| Read BPF maps and ring buffers | sensor | Receive events and drop counters | Phase 2 [Implemented]; kernel path [Unvalidated] |
 | Create `/run/atala/` sockets | systemd (`RuntimeDirectory=`) | IPC | [Planned] |
 
 Everything else is forbidden: no process signals, no file writes outside
@@ -76,6 +76,43 @@ operations, no XDP/TC programs that drop packets).
   state directory accessible by other users.
 - Output to the terminal escapes control and bidirectional-override
   characters from collected strings.
+
+### Phase 2 runtime events [Implemented; kernel path Unvalidated]
+
+Design and rationale: [ADR 0006](../adr/0006-sensor-design.md).
+
+- **eBPF programs** (`sensor/ebpf`): four tracepoint programs only
+  (`sched_process_exec`, `sched_process_fork`, `sched_process_exit`,
+  `sock/inet_sock_set_state`). They read the tracepoint record, write a
+  fixed-size record to a ring buffer, and return. No helper or program type
+  that changes behaviour; `make check-repo` fails if one appears in the
+  sources. Nothing is pinned: the kernel detaches everything when the sensor
+  exits.
+- **`atala-sensor`** is the only privileged component. It needs root (or
+  `CAP_BPF` + `CAP_PERFMON`) to load. It reads no configuration file, opens
+  no network socket and stores nothing. Order of operations: probe; connect
+  to the collector socket and check its peer UID (refuses to send anything
+  to an unexpected peer); load and attach; drop to `nobody`
+  (`setgroups([])`, `setgid`, `setuid`, verified that root cannot be
+  regained, then `PR_SET_NO_NEW_PRIVS`). The workspace forbids `unsafe`;
+  the eBPF crate, which needs it, is outside the workspace.
+- **Collector** (`atala events collect`) runs as the user: no privileges.
+  Socket in a private runtime directory (`0700`, owned by the user; any
+  other owner or mode is refused), socket `0600`, never in the abstract
+  namespace. Stale sockets are replaced only if they are the user's own
+  sockets.
+- **Peer checks**: every connection's `SO_PEERCRED` UID must equal
+  `collector.sensor_uid` (default 0) before anything is read.
+- **Untrusted input**: frames over `ipc.max_frame_bytes` are rejected before
+  allocation; the first message must be `Hello` with protocol 1 within 5 s;
+  unknown message types, unknown fields and oversized strings are rejected;
+  invalid events are counted, not stored. The frame decoder is exercised
+  with pseudo-random input in unit tests.
+- **Bounded memory**: ring buffer size, sensor queue, collector queue and
+  the lineage table are fixed; when full, data is dropped and counted.
+- **Root follows a user-chosen path** when the sensor connects to the
+  collector socket. The peer-UID check limits the effect to "connect and
+  close"; a system deployment (Phase 7) moves the socket to `/run/atala`.
 
 ## 4.6 IPC security [Proposed]
 

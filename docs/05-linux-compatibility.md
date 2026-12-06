@@ -12,8 +12,13 @@ host. Compatibility is handled by **discovery and graceful degradation**:
    A missing feature is never treated as "no suspicious activity".
 
 The host checks in [automation/host/](../automation/host/) implement step 1
-at the **indicator** level today [Implemented]. Runtime probing by loading
-test programs is [Planned] for Phase 2 and will run in VMs first.
+at the **indicator** level [Implemented]. `atala-sensor probe` adds a
+file-based probe [Implemented]: kernel version (≥ 5.8 for the BPF ring
+buffer), tracefs and the four tracepoints, tracepoint field offsets,
+`unprivileged_bpf_disabled`, lockdown and the process's capabilities. It
+loads nothing. The sensor does **not** need kernel BTF: it reads tracepoint
+field offsets from tracefs (ADR 0006). Loading the programs has not been
+validated yet.
 
 ## 5.2 Kernel baseline [Proposed]
 
@@ -78,10 +83,14 @@ target (recent LTS kernel, BTF, BPF LSM available). Installing `bpftool` and
 `clang` would be needed for eBPF development and for `bpftool feature probe`
 (which needs root). That requires user approval.
 
-## 5.6 Compatibility testing [Planned]
+## 5.6 Compatibility testing
 
-- Phase 2: run the sensor in KVM guests on several distributions and kernel
-  versions; record results in the matrices.
+- [Implemented] `make test-sensor-vm` boots a kernel (default: the host's)
+  in a KVM guest with a minimal initramfs and runs the sensor as root inside
+  it. Probe mode passed on 6.12.117 (2026-12-06). Run mode needs the linked
+  eBPF object.
+- [Planned] Repeat with guest kernels 5.15 and 6.1 and other distributions;
+  record results in the matrices.
 - Each compatibility run produces an evidence directory (host discovery
   inside the guest + test results). See
   [08-testing-strategy.md](08-testing-strategy.md).

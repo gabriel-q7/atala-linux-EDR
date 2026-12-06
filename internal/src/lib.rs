@@ -1,16 +1,24 @@
 //! Atala Linux core library.
 //!
-//! Phase 1 scope: read-only, on-demand host inventory, configuration loading
-//! and validation, health checks and SQLite persistence of inventory
-//! snapshots. Nothing in this crate modifies system state other than Atala's
-//! own state directory, and nothing requires privileges.
+//! Scope: read-only, on-demand host inventory (Phase 1), the unprivileged
+//! collector for sensor events and their storage (Phase 2), configuration,
+//! health checks and SQLite persistence. Nothing in this crate modifies
+//! system state other than Atala's own state and runtime directories, and
+//! nothing requires privileges.
 
+pub mod collector;
 pub mod config;
+pub mod event_store;
 pub mod health;
 pub mod inventory;
 pub mod platform;
 pub mod storage;
 pub mod time;
+
+/// Event kinds that can be stored and filtered (`atala events --kind`).
+pub fn event_kinds() -> &'static [&'static str] {
+    atala_protocol::event::KINDS
+}
 
 /// Version of the Atala core library (same as the workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

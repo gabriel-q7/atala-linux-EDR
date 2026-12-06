@@ -22,12 +22,12 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 
 | ID | Requirement | Phase |
 |---|---|---|
-| FR-EVT-1 | Observe process execution and termination through eBPF. | 2 |
-| FR-EVT-2 | Maintain parent-child process relationships. | 2 |
-| FR-EVT-3 | Observe selected network events (e.g. outbound connect, listen). | 2 |
-| FR-EVT-4 | Normalize observations into a versioned event schema. | 2 |
-| FR-EVT-5 | Report dropped or lost events with counters visible in the CLI. | 2 |
-| FR-EVT-6 | Discover kernel capabilities at start and report unavailable event sources. | 2 |
+| FR-EVT-1 | Observe process execution and termination through eBPF. | 2 — **[Implemented]**; kernel load path [Unvalidated]: eBPF object not yet linked (ADR 0006) |
+| FR-EVT-2 | Maintain parent-child process relationships. | 2 — **[Implemented]** (fork records + `/proc` fallback, unit-tested); kernel path [Unvalidated] |
+| FR-EVT-3 | Observe selected network events (e.g. outbound connect, listen). | 2 — **[Implemented]** (TCP connect attempts, listen); kernel path [Unvalidated] |
+| FR-EVT-4 | Normalize observations into a versioned event schema. | 2 — **[Implemented]** (`atala.event/v1`) |
+| FR-EVT-5 | Report dropped or lost events with counters visible in the CLI. | 2 — **[Implemented]** (`atala events sessions`; ring-buffer counter kernel path [Unvalidated]) |
+| FR-EVT-6 | Discover kernel capabilities at start and report unavailable event sources. | 2 — **[Implemented]** (`atala-sensor probe`, `atala health`; validated as root in a KVM guest) |
 
 ### Persistence and integrity (Phase 3)
 
@@ -58,7 +58,7 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 |---|---|---|
 | FR-CLI-1 | `atala version` and `atala status`. | 0 — **[Implemented]** |
 | FR-CLI-2 | `atala health`, `inventory`, `config validate`. | 1 — **[Implemented]** |
-| FR-CLI-3 | `atala events`. | 2 |
+| FR-CLI-3 | `atala events` (+ `collect`, `sessions`). | 2 — **[Implemented]** |
 | FR-CLI-4 | `atala alerts`, `alerts show <id>`, `rules list`. | 4 |
 | FR-CLI-5 | `atala diagnostics`. | 5 |
 | FR-CLI-6 | No CLI command may imply or perform remediation. | all — **[Implemented]** (unit test) |
@@ -68,18 +68,18 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 | ID | Requirement | Status |
 |---|---|---|
 | NFR-SEC-1 | Read-only: no process termination, file modification, permission, account, service or firewall changes. | Policy; enforced by review and tests |
-| NFR-SEC-2 | Only the sensor process holds eBPF-related capabilities (`CAP_BPF`, `CAP_PERFMON`; others only if a kernel requires them). | [Proposed] |
-| NFR-SEC-3 | IPC uses Unix domain sockets with peer-credential checks and a maximum message size. | [Proposed] (ADR 0003) |
+| NFR-SEC-2 | Only the sensor process holds eBPF-related capabilities (`CAP_BPF`, `CAP_PERFMON`; others only if a kernel requires them). | [Implemented] in design: the sensor drops to `nobody` after attach; the collector and CLI run unprivileged. Privilege drop in a kernel [Unvalidated] |
+| NFR-SEC-3 | IPC uses Unix domain sockets with peer-credential checks and a maximum message size. | [Implemented] for the sensor socket (ADR 0003, 0006; tests for wrong UID, oversized and malformed frames) |
 | NFR-SEC-4 | Event data is never interpreted as a command or passed to a shell. | Policy |
 | NFR-SEC-5 | No network-facing API. | Policy |
-| NFR-PRV-1 | Default configuration excludes command-line arguments, environment variables, process memory and file contents. | [Implemented] for inventory; enabling them is rejected by config validation (tested) |
+| NFR-PRV-1 | Default configuration excludes command-line arguments, environment variables, process memory and file contents. | [Implemented] for inventory and events (exec events carry only the executable path); enabling them is rejected by config validation (tested) |
 | NFR-PRV-2 | No telemetry, no automatic upload. | Policy |
-| NFR-PRV-3 | Data retention is bounded and configurable. | [Implemented] for snapshots (`snapshots_keep`, `max_database_mb`) |
+| NFR-PRV-3 | Data retention is bounded and configurable. | [Implemented] for snapshots (`snapshots_keep`) and events (`events_days`), both under `max_database_mb` |
 | NFR-PERF-1 | Idle CPU below 1% of one core (target). | [Unvalidated] |
 | NFR-PERF-2 | Idle memory 50–100 MB total (target). | [Unvalidated] |
 | NFR-PERF-3 | Installation footprint below 500 MB (target). | [Unvalidated] |
-| NFR-PERF-4 | All queues bounded, with explicit backpressure and drop accounting. | [Proposed] |
-| NFR-REL-1 | Missing kernel features degrade gracefully and are reported, never silently ignored. | [Implemented] for inventory sources (per-source coverage); sensor [Proposed] |
+| NFR-PERF-4 | All queues bounded, with explicit backpressure and drop accounting. | [Implemented] (ring buffer, sensor queue, collector queue, storage cap; unit-tested in user space); storm test [Planned] Phase 6 |
+| NFR-REL-1 | Missing kernel features degrade gracefully and are reported, never silently ignored. | [Implemented] for inventory sources (per-source coverage) and sensor sources (disabled with a reason) |
 | NFR-REL-2 | Configuration is validated before use; invalid config fails fast. | [Implemented] |
 | NFR-OPS-1 | Structured logging; quiet by default in the background. | [Planned] |
 | NFR-OPS-2 | Builds are reproducible where practical; dependencies are locked (`Cargo.lock`). | [Implemented] (lockfile) |

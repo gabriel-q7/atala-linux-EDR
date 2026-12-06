@@ -1,8 +1,9 @@
 # Atala Linux example configuration.
 #
-# STATUS: Phase 1. The `atala` CLI reads and validates this file; sections
-# for later phases ([sensor], [collector], [alerts], [ipc]) are validated
-# but not used yet.
+# STATUS: Phase 2. The `atala` CLI reads and validates this file.
+# [sensor] options are passed to `atala-sensor` on its command line (the
+# privileged sensor does not read configuration files); [alerts] is
+# validated but not used yet.
 #
 # Lookup order (first file that exists wins; an invalid file is an error):
 #   1. --config PATH
@@ -18,8 +19,9 @@ log_level = "warn"
 # root, otherwise $XDG_STATE_HOME/atala (~/.local/state/atala). Must not be
 # accessible by other users; Atala creates it with mode 0700.
 # state_dir = "/var/lib/atala"
-# Directory for Unix domain sockets (created by systemd RuntimeDirectory=).
-runtime_dir = "/run/atala"
+# Directory for Unix domain sockets. Default when unset: /run/atala for root,
+# otherwise $XDG_RUNTIME_DIR/atala. Created with mode 0700.
+# runtime_dir = "/run/atala"
 
 [privacy]
 # Command-line arguments often contain secrets. Off by default.
@@ -39,21 +41,24 @@ max_database_mb = 256
 snapshots_keep = 30
 
 [sensor]
-# eBPF sensor (Phase 2). If the kernel lacks required features, the sensor
-# stays disabled and `atala status` reports it.
+# eBPF sensor (Phase 2). Check support with `atala-sensor probe`.
 enabled = true
 # Kernel ring buffer size per sensor, in KiB (power of two).
 ring_buffer_kib = 1024
 # Bounded user-space queue; events beyond this are dropped and counted.
 queue_capacity = 8192
-# Event sources to enable when supported by the kernel.
+# Event sources to enable when supported by the kernel:
+# process_exec (exec + fork lineage), process_exit, network (TCP connect/listen)
 sources = ["process_exec", "process_exit"]
 
 [collector]
+# UID allowed to connect to the collector socket (SO_PEERCRED). The sensor
+# connects as root before it drops privileges.
+sensor_uid = 0
 # Batch size and maximum delay for database writes.
 batch_size = 256
 batch_max_delay_ms = 500
-# Identical events within this window are counted instead of stored again.
+# Reserved: deduplication of identical events is not implemented yet.
 dedup_window_ms = 1000
 
 [inventory]

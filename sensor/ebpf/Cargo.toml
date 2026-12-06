@@ -1,0 +1,33 @@
+[package]
+name = "atala-sensor-ebpf"
+version = "0.1.0"
+edition = "2024"
+# The programs call GPL-only BPF helpers (bpf_probe_read_kernel_str,
+# bpf_ktime_get_boot_ns), so the kernel requires a GPL-compatible license
+# string. See adr/0006-sensor-design.md.
+license = "MIT OR GPL-2.0-only"
+publish = false
+
+# Built only with nightly for bpfel-unknown-none (see .cargo/config.toml and
+# automation/development/build-sensor.sh). Not a workspace member.
+[workspace]
+
+[dependencies]
+atala-sensor-common = { path = "../common" }
+# Pairs with aya 0.13 in sensor/rust.
+aya-ebpf = "0.1.1"
+
+[[bin]]
+name = "atala-sensor-ebpf"
+path = "src/main.rs"
+
+[profile.dev]
+opt-level = 3
+debug = false
+overflow-checks = false
+panic = "abort"
+
+[profile.release]
+debug = 2
+panic = "abort"
+codegen-units = 1

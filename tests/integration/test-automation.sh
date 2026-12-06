@@ -307,7 +307,8 @@ test_cli_build() {
 
 atala() {
   [[ -n "${ATALA_BIN}" ]] || ATALA_BIN="$(cat "${TMP}/atala-bin")"
-  XDG_STATE_HOME="${TMP}/xdg-state" XDG_CONFIG_HOME="${TMP}/xdg-config" "${ATALA_BIN}" "$@"
+  XDG_STATE_HOME="${TMP}/xdg-state" XDG_CONFIG_HOME="${TMP}/xdg-config" \
+    XDG_RUNTIME_DIR="${TMP}/xdg-run" "${ATALA_BIN}" "$@"
 }
 
 test_cli_config_validate() {
@@ -323,9 +324,56 @@ test_cli_config_validate() {
 
 test_cli_status_and_health() {
   atala status | grep -q 'Monitoring:        INACTIVE'
-  atala status --json | jq -e '.monitoring == "inactive"' >/dev/null
-  atala health --json | jq -e '(.checks | map(select(.name == "kernel_sensor"))[0].status == "unavailable")
+  atala status --json | jq -e '.monitoring | startswith("INACTIVE")' >/dev/null
+  atala health --json | jq -e '(.checks | map(select(.name == "monitoring"))[0].status == "unavailable")
+    and (.checks | map(select(.name == "kernel_sensor"))[0].detail | length > 0)
     and (.overall != "ok")' >/dev/null
+}
+
+test_cli_events_collect_with_synthetic_sensor() {
+  local out="${TMP}/collect.out" err="${TMP}/collect.err"
+  python3 -I "${ROOT}/tests/integration/fake_sensor.py" "${TMP}/xdg-run/atala/sensor.sock" &
+  local fake=$!
+  atala events collect --sensor-uid "$(id -u)" --duration 3 >"${out}" 2>"${err}"
+  wait "${fake}"
+  grep -q 'Events stored: 3' "${out}"
+  grep -q 'Sensor ring drops: 5, sensor queue drops: 1' "${out}"
+  [[ ! -e "${TMP}/xdg-run/atala/sensor.sock" ]] || {
+    echo "socket left behind"
+    return 1
+  }
+  [[ "$(stat -c '%a' "${TMP}/xdg-run/atala")" == "700" ]]
+  atala events --json | jq -e 'length == 3 and .[0].data.kind == "process_exec"
+    and .[1].data.remote_port == 9 and .[2].data.kind == "process_exit"' >/dev/null
+  atala events --kind net_connect --json | jq -e 'length == 1' >/dev/null
+  # The escape sequence in comm must be shown escaped, never raw.
+  if atala events | grep -q $'\x1b'; then
+    echo "raw escape sequence in terminal output"
+    return 1
+  fi
+  atala events sessions --json | jq -e '.[0].counters.events_stored == 3
+    and .[0].sensor.ring_drops == 5 and (.[0].end_reason | startswith("sensor stopped"))' >/dev/null
+}
+
+test_sensor_probe_and_refusal() {
+  local sensor rc=0
+  cargo build --quiet --locked -p atala-sensor --manifest-path "${ROOT}/Cargo.toml"
+  sensor="${ROOT}/target/debug/atala-sensor"
+  "${sensor}" probe --json | jq -e '.capabilities.tracepoints | length == 4' >/dev/null
+  if ! "${sensor}" version | grep -q 'eBPF object: embedded'; then
+    "${sensor}" run --stdout >/dev/null 2>&1 || rc=$?
+    [[ "${rc}" -eq 4 ]] || {
+      echo "run without eBPF object returned ${rc}, expected 4"
+      return 1
+    }
+  fi
+}
+
+test_sensor_vm_dry_run() {
+  local out
+  out="$("${AUTO}/testing/test-sensor-vm.sh" --dry-run 2>&1)"
+  [[ "${out}" == *"-nic none"* ]]
+  [[ ! -d "${ATALA_VM_DIR}" ]] || ! compgen -G "${ATALA_VM_DIR}/sensor-test-*/root" >/dev/null
 }
 
 test_cli_usage_exit_codes() {
@@ -414,10 +462,21 @@ if have qemu-img; then
 else
   skip "test-vm.sh lifecycle" "qemu-img not installed"
 fi
+if have qemu-system-x86_64 && have cpio && [[ -r /dev/kvm && -w /dev/kvm ]] && [[ -x "${ROOT}/target/debug/atala-sensor" ]]; then
+  t "test-sensor-vm.sh --dry-run boots nothing and plans an isolated guest" test_sensor_vm_dry_run
+else
+  skip "test-sensor-vm.sh --dry-run" "needs qemu, cpio, usable /dev/kvm and a built atala-sensor"
+fi
 if have cargo; then
   t "atala CLI builds" test_cli_build
   t "atala config validate accepts the example and rejects invalid privacy settings" test_cli_config_validate
   t "atala status/health report inactive monitoring honestly" test_cli_status_and_health
+  if have python3; then
+    t "atala events collect stores synthetic sensor events, drop counters and escapes output" test_cli_events_collect_with_synthetic_sensor
+  else
+    skip "atala events collect end-to-end" "python3 not installed"
+  fi
+  t "atala-sensor probe works unprivileged; run refuses without the eBPF object" test_sensor_probe_and_refusal
   t "atala uses exit 2 for usage errors and 3 for planned commands" test_cli_usage_exit_codes
   t "atala inventory --json reports every source with explicit coverage" test_cli_inventory_json
   t "atala inventory never stores or prints command-line arguments" test_cli_inventory_excludes_command_lines

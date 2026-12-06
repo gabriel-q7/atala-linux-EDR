@@ -13,7 +13,7 @@ pub mod exit {
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const PHASE: &str = "Phase 1: read-only inventory";
+pub const PHASE: &str = "Phase 2: runtime event collection";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -32,6 +32,19 @@ pub enum Command {
     /// List stored snapshots.
     Snapshots,
     ConfigValidate,
+    /// Show stored runtime events.
+    Events {
+        kinds: Vec<String>,
+        pid: Option<u32>,
+        limit: u32,
+    },
+    /// Run the unprivileged collector in the foreground.
+    EventsCollect {
+        sensor_uid: Option<u32>,
+        duration: Option<u64>,
+    },
+    /// List sensor sessions and their drop counters.
+    EventsSessions,
     NotImplemented {
         name: &'static str,
         phase: &'static str,
@@ -47,7 +60,6 @@ pub struct Invocation {
 
 /// Commands from the CLI direction that are not implemented yet.
 pub const PLANNED: &[(&str, &str, &str)] = &[
-    ("events", "Phase 2", "Inspect collected runtime events"),
     (
         "alerts",
         "Phase 4",
@@ -62,12 +74,60 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let mut config = None;
     let mut baseline = false;
     let mut words: Vec<&str> = Vec::new();
+    // Options that take a value; validated per command below.
+    let mut kinds: Vec<String> = Vec::new();
+    let mut pid = None;
+    let mut limit = None;
+    let mut sensor_uid = None;
+    let mut duration = None;
+    let number = |flag: &str, v: Option<&String>| -> Result<u64, String> {
+        v.ok_or_else(|| format!("{flag} requires a value"))?
+            .parse::<u64>()
+            .map_err(|_| format!("{flag} must be a non-negative integer"))
+    };
 
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--json" => json = true,
             "--baseline" => baseline = true,
+            "--kind" => {
+                let k = it.next().ok_or("--kind requires a value")?;
+                if !atala_core::event_kinds().contains(&k.as_str()) {
+                    return Err(format!(
+                        "unknown event kind '{k}' (kinds: {})",
+                        atala_core::event_kinds().join(", ")
+                    ));
+                }
+                if !kinds.contains(k) {
+                    kinds.push(k.clone());
+                }
+            }
+            "--pid" => {
+                pid = Some(
+                    u32::try_from(number("--pid", it.next())?).map_err(|_| "--pid is too large")?,
+                )
+            }
+            "--limit" => {
+                let n = number("--limit", it.next())?;
+                if !(1..=100_000).contains(&n) {
+                    return Err("--limit must be between 1 and 100000".into());
+                }
+                limit = Some(n as u32);
+            }
+            "--sensor-uid" => {
+                sensor_uid = Some(
+                    u32::try_from(number("--sensor-uid", it.next())?)
+                        .map_err(|_| "--sensor-uid is too large")?,
+                )
+            }
+            "--duration" => {
+                let n = number("--duration", it.next())?;
+                if n == 0 {
+                    return Err("--duration must be at least 1 second".into());
+                }
+                duration = Some(n);
+            }
             "--config" => {
                 let value = it.next().ok_or("--config requires a path")?;
                 config = Some(PathBuf::from(value));
@@ -108,6 +168,22 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
             Command::Inventory { sources }
         }
         ["config", "validate"] => Command::ConfigValidate,
+        ["events"] => Command::Events {
+            kinds: kinds.clone(),
+            pid,
+            limit: limit.unwrap_or(0),
+        },
+        ["events", "collect"] => Command::EventsCollect {
+            sensor_uid,
+            duration,
+        },
+        ["events", "sessions"] => Command::EventsSessions,
+        ["events", ..] => {
+            return Err(
+                "usage: atala events [--kind KIND]... [--pid PID] [--limit N] | events collect | events sessions"
+                    .into(),
+            );
+        }
         ["config", ..] => return Err("usage: atala config validate [--config PATH]".into()),
         [name, ..] => match PLANNED.iter().find(|(n, _, _)| n == name) {
             Some((n, phase, _)) => Command::NotImplemented { name: n, phase },
@@ -115,6 +191,20 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         },
     };
 
+    let is_events = matches!(command, Command::Events { .. });
+    if (!kinds.is_empty() || pid.is_some() || limit.is_some()) && !is_events {
+        return Err("--kind, --pid and --limit are only valid with 'atala events'".into());
+    }
+    if (sensor_uid.is_some() || duration.is_some())
+        && !matches!(command, Command::EventsCollect { .. })
+    {
+        return Err(
+            "--sensor-uid and --duration are only valid with 'atala events collect'".into(),
+        );
+    }
+    if json && matches!(command, Command::EventsCollect { .. }) {
+        return Err("--json is not supported by 'atala events collect'".into());
+    }
     if baseline && !matches!(command, Command::Snapshot { .. }) {
         return Err("--baseline is only valid with 'atala inventory snapshot'".into());
     }
@@ -150,12 +240,19 @@ pub fn help_text() -> String {
          \x20 inventory snapshot [--baseline]\n\
          \x20                              Collect all sources and store a snapshot\n\
          \x20 inventory snapshots          List stored snapshots\n\
+         \x20 events [--kind KIND]... [--pid PID] [--limit N]\n\
+         \x20                              Show stored runtime events (newest last)\n\
+         \x20                              kinds: {}\n\
+         \x20 events collect [--sensor-uid UID] [--duration SECONDS]\n\
+         \x20                              Receive events from atala-sensor (foreground)\n\
+         \x20 events sessions              List sensor sessions and dropped-event counters\n\
          \x20 config validate              Validate the configuration file\n\
          \x20 version                      Show the version\n\
          \x20 help                         Show this help\n\
          \n\
          Planned commands (not implemented):\n",
-        Source::ALL.map(Source::name).join(", ")
+        Source::ALL.map(Source::name).join(", "),
+        atala_core::event_kinds().join(", ")
     );
     for (name, phase, summary) in PLANNED {
         text.push_str(&format!("  {name:<28} {summary} [{phase}]\n"));
@@ -163,7 +260,8 @@ pub fn help_text() -> String {
     text.push_str(
         "\nOptions:\n  --json         Machine-readable output\n  --config PATH  Use this configuration file\n\
          \nAtala is read-only: it observes and reports, and never changes the system.\n\
-         Inventory runs on demand; there is no continuous monitoring yet.\n",
+         Inventory runs on demand. Runtime events are recorded only while\n\
+         'atala events collect' and atala-sensor are running.\n",
     );
     text
 }
@@ -237,6 +335,51 @@ mod tests {
         assert!(p(&["--config"]).is_err());
         assert!(p(&["config"]).is_err());
         assert!(p(&["kill"]).unwrap_err().contains("unknown command 'kill'"));
+    }
+
+    #[test]
+    fn events_commands_and_options() {
+        assert_eq!(
+            cmd(&[
+                "events",
+                "--kind",
+                "process_exec",
+                "--kind",
+                "net_connect",
+                "--limit",
+                "5"
+            ]),
+            Command::Events {
+                kinds: vec!["process_exec".into(), "net_connect".into()],
+                pid: None,
+                limit: 5
+            }
+        );
+        assert_eq!(
+            cmd(&[
+                "events",
+                "collect",
+                "--sensor-uid",
+                "1000",
+                "--duration",
+                "3"
+            ]),
+            Command::EventsCollect {
+                sensor_uid: Some(1000),
+                duration: Some(3)
+            }
+        );
+        assert_eq!(
+            cmd(&["events", "sessions", "--json"]),
+            Command::EventsSessions
+        );
+        assert!(p(&["events", "--kind", "bogus"]).is_err());
+        assert!(p(&["events", "--limit", "0"]).is_err());
+        assert!(p(&["events", "--pid", "x"]).is_err());
+        assert!(p(&["status", "--kind", "process_exec"]).is_err());
+        assert!(p(&["events", "--duration", "5"]).is_err());
+        assert!(p(&["events", "collect", "--json"]).is_err());
+        assert!(p(&["events", "replay"]).is_err());
     }
 
     #[test]

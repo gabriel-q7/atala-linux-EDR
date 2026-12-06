@@ -1,6 +1,8 @@
 # ADR 0003: Local IPC mechanism
 
-- Status: **Provisional**
+- Status: **Accepted** for the sensor → collector channel (Phase 2,
+  [ADR 0006](0006-sensor-design.md)); the CLI ↔ daemon channel is still
+  provisional
 - Date: 2026-12-06
 - Deciders: project maintainer
 
@@ -78,7 +80,12 @@ gRPC and TCP are rejected (dependencies, network exposure).
 
 ## Validation still required
 
-1. Implement and fuzz the frame decoder (Phase 2).
+1. Implement and fuzz the frame decoder (Phase 2). Implemented in
+   `internal/protocol/src/frame.rs` (`SOCK_STREAM`, `u32` LE length, JSON,
+   default 64 KiB) with unit tests for oversized, truncated, empty and
+   malformed frames and a pseudo-random input test; a coverage-guided fuzzer
+   is not set up yet. Peer-UID rejection and invalid-message handling are
+   tested with real sockets in `internal/src/collector.rs`.
 2. Security tests: wrong UID rejected, oversized frame rejected, slow reader
    does not grow daemon memory (Phase 6).
 3. Measure throughput at the expected event rate in a VM.

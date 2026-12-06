@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Phase 2: runtime event collection
+
+- `atala-sensor` (`sensor/rust`): `probe` (file-based kernel capability
+  discovery, no privileges, loads nothing) and `run` (loads the eBPF
+  programs, forwards events over a Unix socket or as JSON lines, drops to
+  `nobody` after setup). Refuses `run` when built without the eBPF object.
+- eBPF tracepoint programs in Rust (`sensor/ebpf`, nightly, outside the
+  workspace): exec, fork (lineage), exit and TCP connect/listen; ring buffer
+  with a per-CPU drop counter; tracepoint offsets from tracefs (no CO-RE).
+  **Compiles; not yet linked or loaded** (`bpf-linker` unavailable).
+- `atala-protocol` (`internal/protocol`) and `atala-sensor-common`
+  (`sensor/common`): `atala.event/v1` schema, length-prefixed JSON framing
+  with a hard limit, `SO_PEERCRED`, raw record decoding, normalization with
+  parent tracking, tracefs parser, kernel probe.
+- Collector (`atala events collect`): private runtime directory and socket,
+  peer-UID check, bounded queue, batched writes, retention.
+- SQLite schema v2: `sensor_sessions`, `events`; migration from v1.
+- `atala events [--kind] [--pid] [--limit] [--json]`,
+  `atala events sessions`; `status` and `health` report sensor support and
+  sessions.
+- Drop accounting at four stages (ring buffer, sensor queue, collector
+  queue, storage cap), shown by `atala events sessions`.
+- `make sensor`, `make sensor-check`, `make sensor-probe`,
+  `make test-sensor-vm` (KVM direct kernel boot with a minimal initramfs);
+  optional nightly Clippy for the eBPF crate in `make lint`; `check-repo`
+  rejects behaviour-changing eBPF helpers and program types.
+- ADR 0006 (sensor design); ADR 0003 accepted for the sensor channel.
+
+### Changed — Phase 2
+
+- `general.runtime_dir` is optional (default `/run/atala` for root,
+  `$XDG_RUNTIME_DIR/atala` otherwise); new `collector.sensor_uid`.
+- `atala status` reports `ACTIVE` while a sensor session is open.
+
 ### Added — Phase 1: read-only inventory
 
 - `atala-core` library (`internal/`): configuration loading/validation,

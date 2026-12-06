@@ -25,6 +25,9 @@ Checks:
   links        Relative Markdown links point to existing files.
   adr          ADRs contain all required sections.
   secrets      No private keys or common token formats are committed.
+  ebpf-policy  The eBPF programs use no helper or program type that can change
+               kernel behaviour (signals, return overrides, user-memory writes,
+               LSM, XDP, TC, socket filters).
 
 Exit codes:
   0  All checks passed (a check may be SKIPPED if its tool is missing).
@@ -52,7 +55,7 @@ fail() {
 
 # Files searched by content checks (excludes generated and VCS data).
 list_files() {
-  find . \( -path ./.git -o -path ./target -o -path ./results -o -path ./graphify-out \) -prune -o \
+  find . \( -path ./.git -o -path ./target -o -path ./sensor/ebpf/target -o -path ./results -o -path ./graphify-out \) -prune -o \
     -type f "$@" -print | sed 's|^\./||' | sort
 }
 
@@ -66,7 +69,11 @@ REQUIRED=(
   adr/README.md adr/0001-implementation-language.md adr/0002-ebpf-framework.md
   adr/0003-local-ipc.md adr/0004-storage-engine.md
   cmd/atala/Cargo.toml cmd/atala/src/main.rs internal/Cargo.toml internal/src/lib.rs
-  adr/0005-on-demand-inventory.md
+  adr/0005-on-demand-inventory.md adr/0006-sensor-design.md
+  internal/protocol/Cargo.toml internal/protocol/src/lib.rs
+  sensor/common/Cargo.toml sensor/common/src/lib.rs
+  sensor/ebpf/Cargo.toml sensor/ebpf/src/main.rs
+  sensor/rust/Cargo.toml sensor/rust/src/main.rs
   internal/README.md sensor/README.md rules/README.md configs/atala.example.toml
   deployments/README.md automation/README.md tests/README.md
   compatibility/README.md compatibility/kernel-matrix.md compatibility/distribution-matrix.md
@@ -162,6 +169,18 @@ for a in "${adrs[@]}"; do
   done
 done
 ((failures == before)) && log_ok "adr: ${#adrs[@]} ADRs contain required sections"
+
+# --- ebpf-policy ------------------------------------------------------------------
+# Observation only (docs/04-security-model.md): reject behaviour-changing
+# helpers and program types anywhere in the eBPF sources.
+before="${failures}"
+forbidden='bpf_send_signal|bpf_override_return|bpf_probe_write_user|bpf_sys_bpf|macros::(lsm|xdp|classifier|socket_filter|cgroup_skb|sk_msg|fmod_ret)|#\[(lsm|xdp|classifier|socket_filter|cgroup_skb|sk_msg|fmod_ret)'
+if [[ -d sensor/ebpf/src ]]; then
+  while IFS= read -r hit; do
+    fail "ebpf-policy: forbidden helper or program type: ${hit}"
+  done < <(grep -rnE "${forbidden}" sensor/ebpf/src | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' || true)
+fi
+((failures == before)) && log_ok "ebpf-policy: no behaviour-changing helpers or program types"
 
 # --- secrets ----------------------------------------------------------------------
 before="${failures}"

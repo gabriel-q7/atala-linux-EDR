@@ -1,8 +1,10 @@
 # Atala Linux - development entry points.
 #
 # Every target is unprivileged: none installs packages, needs root, changes
-# system configuration or loads eBPF programs. Targets are thin wrappers
-# around scripts in automation/, which carry the logic and --help text.
+# system configuration or loads eBPF programs on the host. Only
+# `make test-sensor-vm` loads the sensor, as root inside a disposable KVM
+# guest without network or disk. Targets are thin wrappers around scripts in
+# automation/, which carry the logic and --help text.
 
 SHELL := bash
 .SHELLFLAGS := -Eeuo pipefail -c
@@ -63,6 +65,21 @@ lint-strict: ## Static analysis where skipped tools count as failures
 
 check-repo: ## Repository structure, naming, links, JSON/TOML and ADR checks
 	@$(AUTO)/development/check-repo.sh
+
+##@ Sensor (Phase 2)
+.PHONY: sensor sensor-check sensor-probe test-sensor-vm
+sensor: ## Build the eBPF object and embed it in atala-sensor (nightly + bpf-linker)
+	@$(AUTO)/development/build-sensor.sh
+
+sensor-check: ## Type-check the eBPF programs (nightly + rust-src; no bpf-linker)
+	@$(AUTO)/development/build-sensor.sh --check
+
+sensor-probe: ## Unprivileged kernel capability probe for the sensor (loads nothing)
+	@cargo run --quiet --locked -p atala-sensor -- probe
+
+test-sensor-vm: ## Kernel test of atala-sensor in a disposable KVM guest (no network)
+	@cargo build --quiet --locked -p atala-sensor
+	@$(AUTO)/testing/test-sensor-vm.sh
 
 ##@ Tests and evidence
 .PHONY: test test-unit test-automation test-quick diagnostics benchmark report summary

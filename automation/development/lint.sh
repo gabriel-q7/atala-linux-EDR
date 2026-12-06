@@ -18,6 +18,9 @@ Run static analysis:
   1. bash -n syntax check of every *.sh file
   2. ShellCheck (with source following)
   3. cargo clippy (warnings are errors)
+  4. cargo +nightly clippy for the eBPF programs in sensor/ebpf, when nightly
+     Rust with rust-src and clippy is installed (optional; never fails --strict when
+     unavailable)
 
 Options:
   --strict      Treat a skipped check (tool unavailable) as a failure.
@@ -55,6 +58,8 @@ done
 failed=()
 skipped=()
 passed=()
+# Checks that need optional toolchains; never fail --strict when skipped.
+optional_skipped=()
 
 cd "${ATALA_ROOT}"
 
@@ -93,11 +98,27 @@ if [[ "${do_rust}" == "1" ]]; then
     log_warn "cargo clippy not available: SKIPPED"
     skipped+=("clippy")
   fi
+
+  # eBPF programs (sensor/ebpf) need nightly Rust with rust-src.
+  nightly_components="$(rustup component list --toolchain nightly --installed 2>/dev/null || true)"
+  if grep -q '^rust-src' <<<"${nightly_components}" && grep -q '^clippy' <<<"${nightly_components}"; then
+    if (cd sensor/ebpf && cargo +nightly clippy --release -- -D warnings); then
+      passed+=("clippy-ebpf")
+    else
+      failed+=("clippy-ebpf")
+    fi
+  else
+    log_warn "nightly Rust with rust-src and clippy not available: eBPF clippy SKIPPED (optional)"
+    optional_skipped+=("clippy-ebpf")
+  fi
 fi
 
 printf '\nLint summary\n'
 printf '  passed:  %s\n' "${passed[*]:-none}"
 printf '  skipped: %s\n' "${skipped[*]:-none}"
+if ((${#optional_skipped[@]} > 0)); then
+  printf '  skipped (optional): %s\n' "${optional_skipped[*]}"
+fi
 printf '  failed:  %s\n' "${failed[*]:-none}"
 
 if ((${#failed[@]} > 0)); then

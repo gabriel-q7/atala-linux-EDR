@@ -107,23 +107,38 @@ to Rust crates and modules is described in
 ## 3.6 What exists now [Implemented]
 
 ```text
-atala (CLI, invoking user) ──calls──▶ atala-core (library)
-                                       ├─ config     load + validate atala.toml
-                                       ├─ inventory  /proc, /etc, systemctl, package DBs
-                                       ├─ storage    SQLite (~/.local/state/atala/atala.db)
-                                       └─ health     capability checks
+ kernel   tracepoints: sched_process_exec/fork/exit, sock/inet_sock_set_state
+          └─ eBPF programs (sensor/ebpf) ─▶ ring buffer EVENTS + per-CPU DROPS
+                                     │
+ root→nobody  atala-sensor (sensor/rust): probe, attach, decode, normalize,
+              lineage, bounded queue ── JSON frames over a Unix socket ──┐
+                                                                         │ SO_PEERCRED
+ user     atala events collect ──▶ atala-core::collector ◀───────────────┘
+          atala (CLI) ──calls──▶ atala-core (library)
+                                  ├─ config       load + validate atala.toml
+                                  ├─ inventory    /proc, /etc, systemctl, package DBs
+                                  ├─ collector    socket, peer check, bounded queue, batches
+                                  ├─ event_store  sessions, events, retention
+                                  ├─ storage      SQLite (~/.local/state/atala/atala.db)
+                                  └─ health       capability checks
+          atala-protocol (internal/protocol): event schema, framing, peer creds,
+          raw decoding, normalization, tracefs parsing, kernel probe
 ```
 
-- No daemon, no sensor: inventory runs on demand (ADR 0005).
-- `atala-core` (`internal/`) holds all logic; `cmd/atala` parses arguments
-  and renders output (escaping untrusted strings).
-- Bash automation for discovery, build, quality checks, evidence and reports
-  (see [automation/README.md](../automation/README.md)).
+- Inventory runs on demand (ADR 0005). Runtime events are recorded while
+  `atala events collect` (user) and `atala-sensor run` (root, then
+  `nobody`) both run (ADR 0006). There is still no `atalad`.
+- `atala-core` holds all logic; `cmd/atala` parses arguments and renders
+  output (escaping untrusted strings). The sensor links only
+  `atala-protocol`, never storage.
+- The kernel load path is implemented but not yet validated: the eBPF object
+  has not been linked on the development host (see ADR 0006).
+- Bash automation for discovery, build, quality checks, VM tests, evidence
+  and reports (see [automation/README.md](../automation/README.md)).
 
 ## 3.7 Open questions
 
-- When `atalad` is introduced (Phase 1 is CLI-only, ADR 0005).
-- Serialization format on the IPC channels (ADR 0003 leaves this open).
-- eBPF program language (Rust via aya-ebpf vs. C with CO-RE), see ADR 0002.
+- When `atalad` is introduced (Phases 1–2 use the CLI, ADR 0005, ADR 0006).
+- Whether JSON frames on the sensor socket are fast enough (ADR 0006).
 - Whether file-integrity events use fanotify, eBPF LSM hooks or periodic
   reconciliation only, given privilege and portability costs.

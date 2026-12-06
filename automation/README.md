@@ -29,11 +29,13 @@ configuration or loads eBPF programs.**
 | `host/check-dependencies.sh` | Development tool availability and versions | no |
 | `development/validate-env.sh` | Fails (exit 3) when required/build tools are missing | no |
 | `development/build.sh` | `cargo build --locked` (debug or `--release`) | writes `target/` |
+| `development/build-sensor.sh` | Build the eBPF object (nightly + bpf-linker) and embed it in `atala-sensor`; `--check` type-checks only | writes `target/`, `sensor/ebpf/target/` |
 | `development/format.sh` | shfmt + rustfmt; `--check` (default) or `--write` | `--write` only |
 | `development/lint.sh` | `bash -n`, ShellCheck, Clippy; `--strict` fails on skipped tools | no |
 | `development/check-repo.sh` | Structure, naming, script conventions, JSON/TOML, links, ADR sections, secrets | no |
 | `testing/run-tests.sh` | Runs suites, records per-test evidence | writes `results/tests/` |
 | `testing/test-vm.sh` | Disposable QEMU/KVM overlays, snapshots, isolated command line; `--dry-run`, guarded `revert` | writes `results/vm/` |
+| `testing/test-sensor-vm.sh` | Boots a kernel in KVM with a minimal initramfs and tests `atala-sensor` as root inside the guest (probe or run mode); no network, no disk; `--dry-run` | writes `results/vm/sensor-test-*` |
 | `evidence/collect-system-info.sh` | Run metadata JSON | optional file |
 | `evidence/generate-manifest.sh` | Create/verify `manifest.sha256` | writes manifest |
 | `evidence/collect-diagnostics.sh` | eBPF indicators, filtered kernel log, Atala service logs | writes `results/diagnostics/` |

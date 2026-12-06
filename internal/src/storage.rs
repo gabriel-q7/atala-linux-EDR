@@ -1,4 +1,5 @@
-//! SQLite persistence of inventory snapshots (ADR 0004).
+//! SQLite persistence (ADR 0004): inventory snapshots here, runtime events
+//! in [`crate::event_store`].
 //!
 //! - The state directory is created `0700` and the database `0600`.
 //! - WAL journal, `synchronous=NORMAL`, foreign keys on, incremental vacuum.
@@ -18,7 +19,7 @@ use serde::Serialize;
 use crate::inventory::Inventory;
 
 pub const DB_FILE: &str = "atala.db";
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE snapshots (
@@ -44,6 +45,39 @@ CREATE TABLE records (
     data        TEXT    NOT NULL
 );
 CREATE INDEX records_by_snapshot ON records(snapshot_id, source, key);
+";
+
+/// Phase 2: runtime events received from the sensor.
+const SCHEMA_V2: &str = "
+CREATE TABLE sensor_sessions (
+    id              INTEGER PRIMARY KEY,
+    started_at      INTEGER NOT NULL,
+    ended_at        INTEGER,
+    end_reason      TEXT,
+    sensor_version  TEXT    NOT NULL,
+    peer_uid        INTEGER NOT NULL,
+    peer_pid        INTEGER NOT NULL,
+    sources         TEXT    NOT NULL,
+    capabilities    TEXT    NOT NULL,
+    events_received INTEGER NOT NULL DEFAULT 0,
+    events_stored   INTEGER NOT NULL DEFAULT 0,
+    rejected        INTEGER NOT NULL DEFAULT 0,
+    collector_drops INTEGER NOT NULL DEFAULT 0,
+    storage_drops   INTEGER NOT NULL DEFAULT 0,
+    sensor_stats    TEXT
+);
+CREATE TABLE events (
+    id         INTEGER PRIMARY KEY,
+    session_id INTEGER NOT NULL REFERENCES sensor_sessions(id) ON DELETE CASCADE,
+    seq        INTEGER NOT NULL,
+    time_ns    INTEGER NOT NULL,
+    kind       TEXT    NOT NULL,
+    pid        INTEGER NOT NULL,
+    data       TEXT    NOT NULL
+);
+CREATE INDEX events_by_time ON events(time_ns);
+CREATE INDEX events_by_kind_time ON events(kind, time_ns);
+CREATE INDEX events_by_session ON events(session_id);
 ";
 
 #[derive(Debug)]
@@ -107,8 +141,11 @@ pub enum Baseline {
 }
 
 pub struct Store {
-    conn: Connection,
+    pub(crate) conn: Connection,
     path: PathBuf,
+    /// Schema version of the opened database (older versions are only
+    /// opened read-only).
+    pub(crate) version: i64,
 }
 
 fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> StorageError + '_ {
@@ -162,8 +199,13 @@ impl Store {
 
         let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         conn.busy_timeout(Duration::from_secs(5))?;
-        let store = Store { conn, path };
+        let mut store = Store {
+            conn,
+            path,
+            version: 0,
+        };
         store.migrate()?;
+        store.version = SCHEMA_VERSION;
         let mode: String = store
             .conn
             .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
@@ -186,13 +228,18 @@ impl Store {
         }
         let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         conn.busy_timeout(Duration::from_secs(5))?;
-        let store = Store { conn, path };
+        let mut store = Store {
+            conn,
+            path,
+            version: 0,
+        };
         let version = store.user_version()?;
-        if version != SCHEMA_VERSION {
+        if !(1..=SCHEMA_VERSION).contains(&version) {
             return Err(StorageError::Schema(format!(
-                "database schema version {version}, expected {SCHEMA_VERSION}"
+                "database schema version {version}, this version of atala reads 1..={SCHEMA_VERSION}"
             )));
         }
+        store.version = version;
         Ok(Some(store))
     }
 
@@ -212,7 +259,13 @@ impl Store {
                 // auto_vacuum must be set before the first table is created.
                 self.conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")?;
                 self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V1} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
+                    "BEGIN; {SCHEMA_V1} {SCHEMA_V2} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
+                ))?;
+                Ok(())
+            }
+            1 => {
+                self.conn.execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V2} PRAGMA user_version=2; COMMIT;"
                 ))?;
                 Ok(())
             }
@@ -462,6 +515,30 @@ mod tests {
             store.save_snapshot(&inv, Baseline::IfMissing, 0),
             Err(StorageError::Full { .. })
         ));
+    }
+
+    #[test]
+    fn version_1_database_is_migrated() {
+        let tmp = TempDir::new("store-migrate");
+        let dir = tmp.path().join("s");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let conn = Connection::open(Store::db_path(&dir)).unwrap();
+        conn.execute_batch(&format!("{SCHEMA_V1} PRAGMA user_version = 1;"))
+            .unwrap();
+        drop(conn);
+        std::fs::set_permissions(Store::db_path(&dir), std::fs::Permissions::from_mode(0o600))
+            .unwrap();
+        let ro = Store::open_read_only(&dir).unwrap().unwrap();
+        assert_eq!(ro.version, 1);
+        assert!(
+            ro.query_events(&crate::event_store::EventFilter::default())
+                .unwrap()
+                .is_empty()
+        );
+        drop(ro);
+        let store = Store::open(&dir).unwrap();
+        assert_eq!(store.user_version().unwrap(), 2);
     }
 
     #[test]

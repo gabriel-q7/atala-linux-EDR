@@ -1,5 +1,6 @@
 # Rust build output
 /target/
+/sensor/ebpf/target/
 
 # Generated evidence, discovery reports, benchmarks and VM disks.
 # Keep only the README; raw results are machine-specific and may be large.

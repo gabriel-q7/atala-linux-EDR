@@ -56,7 +56,9 @@ pub struct General {
     /// Directory for Atala's database. Default depends on who runs Atala;
     /// see [`Config::state_dir`].
     pub state_dir: Option<PathBuf>,
-    pub runtime_dir: PathBuf,
+    /// Directory for Unix domain sockets. Default depends on who runs Atala;
+    /// see [`Config::runtime_dir`].
+    pub runtime_dir: Option<PathBuf>,
 }
 
 impl Default for General {
@@ -64,7 +66,7 @@ impl Default for General {
         Self {
             log_level: LogLevel::Warn,
             state_dir: None,
-            runtime_dir: PathBuf::from("/run/atala"),
+            runtime_dir: None,
         }
     }
 }
@@ -121,6 +123,9 @@ impl Default for Sensor {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Collector {
+    /// UID the sensor connects with (checked with `SO_PEERCRED`). The sensor
+    /// connects before it drops privileges, so this is normally root.
+    pub sensor_uid: u32,
     pub batch_size: u32,
     pub batch_max_delay_ms: u32,
     pub dedup_window_ms: u32,
@@ -129,6 +134,7 @@ pub struct Collector {
 impl Default for Collector {
     fn default() -> Self {
         Self {
+            sensor_uid: 0,
             batch_size: 256,
             batch_max_delay_ms: 500,
             dedup_window_ms: 1000,
@@ -229,10 +235,7 @@ impl Config {
 
         for (key, dir) in [
             ("general.state_dir", self.general.state_dir.as_deref()),
-            (
-                "general.runtime_dir",
-                Some(self.general.runtime_dir.as_path()),
-            ),
+            ("general.runtime_dir", self.general.runtime_dir.as_deref()),
         ] {
             if let Some(d) = dir {
                 if !d.is_absolute() {
@@ -345,6 +348,22 @@ impl Config {
         );
 
         if e.is_empty() { Ok(()) } else { Err(e) }
+    }
+
+    /// Directory for sockets: configured value, otherwise `/run/atala` for
+    /// root and `$XDG_RUNTIME_DIR/atala` for users. `None` if a user has no
+    /// runtime directory.
+    pub fn runtime_dir(&self, paths: &HostPaths, euid: Option<u32>) -> Option<PathBuf> {
+        if let Some(dir) = &self.general.runtime_dir {
+            return Some(dir.clone());
+        }
+        if euid == Some(0) {
+            return Some(PathBuf::from("/run/atala"));
+        }
+        std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute() && paths.is_live())
+            .map(|p| p.join("atala"))
     }
 
     /// Directory for Atala's database: configured value, otherwise

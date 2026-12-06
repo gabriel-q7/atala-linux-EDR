@@ -11,11 +11,14 @@ and notify the user:
 Observe → Collect → Normalize → Analyze → Alert
 ```
 
-> **Project status: Phase 1 (read-only inventory).**
-> Atala can take an on-demand, read-only inventory of the host and store
-> snapshots locally. It does **not** monitor continuously yet: there is no
-> sensor, no detection engine and no alerting. `atala status` says so
-> explicitly.
+> **Project status: Phase 2 (runtime event collection), kernel path not yet
+> validated.**
+> Atala takes on-demand, read-only inventories (Phase 1). Phase 2 adds an
+> eBPF sensor for process exec/exit and TCP connect/listen events, an
+> unprivileged collector and `atala events`. The user-space parts are built
+> and tested; the eBPF programs compile but have **not been linked or loaded
+> yet** (see [ADR 0006](adr/0006-sensor-design.md)). There is no detection
+> engine and no alerting. `atala status` says what is active.
 > Atala does not, and will never claim to, detect every threat or provide
 > complete protection.
 
@@ -42,8 +45,10 @@ Observe → Collect → Normalize → Analyze → Alert
 | Disposable VM tooling (QEMU/KVM overlays, isolated command line) | Implemented |
 | On-demand inventory: processes, users, groups, systemd units, packages, sockets, sensitive files | Implemented (Phase 1) |
 | SQLite snapshots with baseline and retention | Implemented (Phase 1) |
-| `atala` CLI | `status`, `health`, `inventory`, `config validate`, `version`, `help` |
-| eBPF sensor, persistence monitoring, detection, alerts | Planned (Phases 2–5) |
+| Sensor kernel capability probe (`atala-sensor probe`), checked as root in a KVM guest | Implemented (Phase 2) |
+| eBPF sensor (exec, fork lineage, exit, TCP connect/listen), collector, event storage | Implemented (Phase 2); kernel load path unvalidated |
+| `atala` CLI | `status`, `health`, `inventory`, `events`, `config validate`, `version`, `help` |
+| Persistence monitoring, detection, alerts | Planned (Phases 3–5) |
 
 ## Quick start
 
@@ -71,11 +76,27 @@ atala inventory snapshots         # list stored snapshots
 atala config validate             # check the configuration file
 ```
 
-Snapshots are stored in `~/.local/state/atala/atala.db` (directory `0700`,
-file `0600`). Command-line arguments, environment variables, file contents
-and password data are never collected.
+Runtime events (Phase 2) are recorded while two processes run: the
+unprivileged collector and the root sensor, which drops to `nobody` after
+attaching. Building the sensor's eBPF object needs nightly Rust and
+`bpf-linker` (see [sensor/README.md](sensor/README.md)).
 
-No make target requires root, installs packages, or loads eBPF programs.
+```bash
+atala-sensor probe                # can the sensor run here? (no privileges, loads nothing)
+atala events collect              # terminal 1: prints the exact sensor command
+sudo atala-sensor run --socket "$XDG_RUNTIME_DIR/atala/sensor.sock" --collector-uid "$(id -u)"
+atala events                      # newest events
+atala events --kind net_connect   # filter by kind (process_exec, process_exit, net_connect, net_listen)
+atala events sessions             # sensor sessions and dropped-event counters
+```
+
+Snapshots and events are stored in `~/.local/state/atala/atala.db`
+(directory `0700`, file `0600`). Command-line arguments, environment
+variables, file contents and password data are never collected.
+
+No make target requires root, installs packages, or loads eBPF programs on
+the host. `make test-sensor-vm` runs the sensor only inside a disposable KVM
+guest.
 
 ## Repository layout
 
@@ -84,8 +105,8 @@ No make target requires root, installs packages, or loads eBPF programs.
 | [docs/](docs/) | Project documentation (overview → roadmap) |
 | [adr/](adr/README.md) | Architecture Decision Records |
 | [cmd/atala/](cmd/atala/) | `atala` CLI crate |
-| [internal/](internal/README.md) | `atala-core` library: config, inventory, storage, health |
-| [sensor/](sensor/README.md) | Planned eBPF sensor |
+| [internal/](internal/README.md) | `atala-core` library: config, inventory, collector, storage, health; `internal/protocol` event schema and IPC |
+| [sensor/](sensor/README.md) | eBPF sensor: programs, shared layout, `atala-sensor` loader |
 | [rules/](rules/README.md) | Planned detection rules and rule format |
 | [configs/](configs/atala.example.toml) | Example configuration |
 | [deployments/](deployments/README.md) | systemd and virtualization notes |

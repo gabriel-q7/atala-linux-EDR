@@ -1,7 +1,8 @@
 # ADR 0004: Storage engine
 
-- Status: **Accepted** for Phase 1 inventory snapshots (implemented in
-  `internal/src/storage.rs`); event storage is still provisional
+- Status: **Accepted** for inventory snapshots (Phase 1,
+  `internal/src/storage.rs`) and runtime events (Phase 2,
+  `internal/src/event_store.rs`)
 - Date: 2026-12-06
 - Deciders: project maintainer
 
@@ -64,7 +65,15 @@ sources for reproducible or static builds (needs a C compiler).
 **Implemented schema (v1):** `snapshots`, `source_status` (coverage per
 source and snapshot) and `records` (`source`, stable `key`, JSON `data`).
 Records keyed by identity (e.g. `unit:system:sshd.service`) allow baseline
-comparison in later phases with a join on `(source, key)`. Migrations are
+comparison in later phases with a join on `(source, key)`.
+
+**Schema v2 (Phase 2):** `sensor_sessions` (sensor identity, kernel
+capability report, drop counters per stage) and `events` (indexed `time_ns`,
+`kind`, `pid`; the full `atala.event/v1` JSON in `data`). Version 1
+databases are migrated on the first read-write open and can still be read
+by read-only commands. Events are inserted in batches (`collector.batch_size`
+or `batch_max_delay_ms`), pruned by `retention.events_days`, and refused
+above `max_database_mb` (counted as storage drops). Migrations are
 driven by `PRAGMA user_version`; a newer schema than the binary supports is
 refused.
 

@@ -21,9 +21,9 @@ Observe → Collect → Normalize → Analyze → Alert
 
 | Stage | Meaning | Status |
 |---|---|---|
-| Observe | Read-only host inspection [Implemented, on demand]; kernel instrumentation (eBPF) | [Planned] Phase 2 |
-| Collect | Bounded transport of observations to the analysis process | [Planned] Phase 2 |
-| Normalize | Convert raw observations into a versioned event schema | [Planned] Phase 2 |
+| Observe | Read-only host inspection [Implemented, on demand]; kernel instrumentation (eBPF tracepoints) | Phase 2: user space [Implemented]; kernel load path [Unvalidated] |
+| Collect | Bounded transport of observations to the analysis process | [Implemented] Phase 2 (`atala events collect`) |
+| Normalize | Convert raw observations into a versioned event schema | [Implemented] Phase 2 (`atala.event/v1`) |
 | Analyze | Deterministic rules, baselines and correlation | [Planned] Phase 4 |
 | Alert | Explainable alerts in the CLI; optional desktop notifications | [Planned] Phases 4–5 |
 
@@ -71,10 +71,13 @@ Out of scope (now and by policy):
 | On-demand read-only inventory (7 sources) with explicit coverage | [Implemented] |
 | SQLite snapshots, baseline, retention, size cap | [Implemented] |
 | `atala status`, `health`, `inventory`, `config validate`, `version`, `help` | [Implemented] |
-| Continuous monitoring, detection or alerting | [Planned] |
+| Runtime events: eBPF sensor, collector, `atala events` (Phase 2) | User space [Implemented]; kernel load path [Unvalidated] |
+| Detection or alerting | [Planned] |
 
-`atala status` prints `Monitoring: INACTIVE`. That is accurate: inventory
-runs only when the user invokes it (ADR 0005).
+`atala status` prints `Monitoring: INACTIVE` unless a sensor session is
+active: inventory runs only when the user invokes it (ADR 0005), and runtime
+events are recorded only while `atala events collect` and `atala-sensor` run
+(ADR 0006).
 
 ## 1.5 Users and environment
 

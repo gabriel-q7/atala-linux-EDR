@@ -2,8 +2,11 @@
 //! so `main` stays trivial and behaviour is testable.
 
 use std::path::Path;
+use std::time::Duration;
 
+use atala_core::collector::{self, SOCKET_FILE};
 use atala_core::config::{self, LoadedConfig};
+use atala_core::event_store::EventFilter;
 use atala_core::health::{self, CheckStatus};
 use atala_core::inventory::{self, Inventory, Source, SourceReport};
 use atala_core::platform::{self, HostPaths};
@@ -66,6 +69,25 @@ pub fn run(inv: &Invocation, paths: &HostPaths) -> Outcome {
             with_config(inv, paths, |c| snapshot(inv, paths, c, *baseline))
         }
         Command::Snapshots => with_config(inv, paths, |c| snapshots(inv, paths, c)),
+        Command::Events { kinds, pid, limit } => with_config(inv, paths, |c| {
+            events_cmd(
+                inv,
+                paths,
+                c,
+                &EventFilter {
+                    kinds: kinds.clone(),
+                    pid: *pid,
+                    limit: *limit,
+                },
+            )
+        }),
+        Command::EventsCollect {
+            sensor_uid,
+            duration,
+        } => with_config(inv, paths, |c| {
+            collect_cmd(paths, c, *sensor_uid, *duration)
+        }),
+        Command::EventsSessions => with_config(inv, paths, |c| sessions_cmd(inv, paths, c)),
     }
 }
 
@@ -91,9 +113,9 @@ fn with_config(
 struct StatusJson {
     version: &'static str,
     phase: &'static str,
-    monitoring: &'static str,
+    monitoring: String,
     inventory: &'static str,
-    kernel_sensor: &'static str,
+    kernel_sensor: String,
     detection_engine: &'static str,
     storage: String,
     configuration: String,
@@ -104,7 +126,10 @@ fn storage_summary(state_dir: Option<&Path>) -> String {
         return "unavailable (home directory unknown)".into();
     };
     match Store::open_read_only(dir) {
-        Ok(None) => format!("{}: no snapshots yet", Store::db_path(dir).display()),
+        Ok(None) => format!(
+            "{}: empty (no snapshots or events yet)",
+            Store::db_path(dir).display()
+        ),
         Ok(Some(store)) => match store.list_snapshots() {
             Ok(snaps) => {
                 let baseline = snaps
@@ -113,14 +138,41 @@ fn storage_summary(state_dir: Option<&Path>) -> String {
                     .map(|s| format!(", baseline #{} ({})", s.id, s.created_at))
                     .unwrap_or_default();
                 format!(
-                    "{}: {} snapshots{baseline}",
+                    "{}: {} snapshots{baseline}, {} events",
                     store.path().display(),
-                    snaps.len()
+                    snaps.len(),
+                    store.event_count().unwrap_or(0)
                 )
             }
             Err(e) => format!("error: {e}"),
         },
         Err(e) => format!("error: {e}"),
+    }
+}
+
+/// `(active, description)` of the most recent sensor session.
+fn monitoring_summary(state_dir: Option<&Path>) -> (bool, String) {
+    let session = state_dir
+        .and_then(|d| Store::open_read_only(d).ok().flatten())
+        .and_then(|s| s.list_sessions(1).ok())
+        .and_then(|mut l| l.pop());
+    match session {
+        Some(s) if s.ended_at.is_none() => (
+            true,
+            format!(
+                "ACTIVE: sensor session #{} since {} ({} events stored)",
+                s.id, s.started_at, s.counters.events_stored
+            ),
+        ),
+        Some(s) => (
+            false,
+            format!(
+                "INACTIVE: last sensor session #{} ended {}",
+                s.id,
+                s.ended_at.as_deref().unwrap_or("?")
+            ),
+        ),
+        None => (false, "INACTIVE: no sensor session recorded".into()),
     }
 }
 
@@ -133,12 +185,14 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
             config::Config::default().state_dir(paths, euid()),
         ),
     };
+    let (active, monitoring) = monitoring_summary(state_dir.as_deref());
+    let sensor = health::sensor_check(&atala_protocol_probe(paths));
     let s = StatusJson {
         version: VERSION,
         phase: PHASE,
-        monitoring: "inactive",
+        monitoring,
         inventory: "available on demand",
-        kernel_sensor: "not implemented (Phase 2)",
+        kernel_sensor: format!("{}: {}", sensor.status.label(), sensor.detail),
         detection_engine: "not implemented (Phase 4)",
         storage: storage_summary(state_dir.as_deref()),
         configuration,
@@ -146,23 +200,35 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
     if inv.json {
         return to_json(&s);
     }
+    let footer = if active {
+        "Runtime events are being recorded. No detection rules run yet and no alerts\n\
+         are produced (Phase 4).\n"
+    } else {
+        "No system activity is being recorded right now and no alerts are produced.\n\
+         Record runtime events with 'atala events collect' plus atala-sensor.\n"
+    };
     Outcome::ok(format!(
         "Atala Linux {VERSION} - {PHASE}\n\
          \n\
-         Monitoring:        INACTIVE (no continuous monitoring)\n\
+         Monitoring:        {}\n\
          Inventory:         available on demand ('atala inventory')\n\
          Kernel sensor:     {}\n\
          Detection engine:  {}\n\
          Storage:           {}\n\
          Configuration:     {}\n\
          \n\
-         No system activity is observed continuously and no alerts are produced.\n\
+         {footer}\
          Atala does not protect this system yet.\n",
-        s.kernel_sensor,
+        sanitize(&s.monitoring),
+        sanitize(&s.kernel_sensor),
         s.detection_engine,
         sanitize(&s.storage),
         sanitize(&s.configuration)
     ))
+}
+
+fn atala_protocol_probe(paths: &HostPaths) -> atala_core::health::KernelCapabilities {
+    atala_core::health::probe_kernel(paths)
 }
 
 // --- health -------------------------------------------------------------------
@@ -188,7 +254,7 @@ fn health_cmd(inv: &Invocation, paths: &HostPaths) -> Outcome {
         text.push_str(&format!("\nOverall: {}\n", report.overall.label()));
         if report.overall != CheckStatus::Error {
             text.push_str(
-                "(degraded is expected: monitoring components are not implemented yet)\n",
+                "(degraded is expected while no sensor is connected and detection is not implemented)\n",
             );
         }
         Outcome::ok(text)
@@ -511,4 +577,197 @@ fn snapshots(inv: &Invocation, paths: &HostPaths, cfg: &LoadedConfig) -> Outcome
         &["ID", "CREATED", "BASELINE", "RECORDS", "KERNEL"],
         &rows,
     ))
+}
+
+// --- events -------------------------------------------------------------------------
+
+fn events_cmd(
+    inv: &Invocation,
+    paths: &HostPaths,
+    cfg: &LoadedConfig,
+    filter: &EventFilter,
+) -> Outcome {
+    let Some(dir) = cfg.config.state_dir(paths, euid()) else {
+        return Outcome::fail(exit::FAILURE, "cannot determine a state directory");
+    };
+    let events = match Store::open_read_only(&dir) {
+        Ok(None) => Vec::new(),
+        Ok(Some(store)) => match store.query_events(filter) {
+            Ok(e) => e,
+            Err(e) => return Outcome::fail(exit::FAILURE, e),
+        },
+        Err(e) => return Outcome::fail(exit::FAILURE, e),
+    };
+    if inv.json {
+        return to_json(&events);
+    }
+    if events.is_empty() {
+        return Outcome::ok(
+            "No events stored. Record some with 'atala events collect' and atala-sensor\n\
+             (see docs/10-development-roadmap.md, Phase 2).\n"
+                .into(),
+        );
+    }
+    let rows: Vec<Vec<String>> = events
+        .iter()
+        .map(|e| {
+            let secs = e.time_unix_ns / 1_000_000_000;
+            let millis = (e.time_unix_ns / 1_000_000) % 1000;
+            let time = atala_core::time::rfc3339_utc(secs);
+            vec![
+                format!("{}.{millis:03}Z", time.trim_end_matches('Z')),
+                e.kind().to_owned(),
+                e.process.pid.to_string(),
+                opt(&e.process.ppid),
+                e.process.uid.to_string(),
+                e.process.comm.clone(),
+                e.detail(),
+            ]
+        })
+        .collect();
+    Outcome::ok(table(
+        &["TIME", "KIND", "PID", "PPID", "UID", "COMM", "DETAIL"],
+        &rows,
+    ))
+}
+
+fn sessions_cmd(inv: &Invocation, paths: &HostPaths, cfg: &LoadedConfig) -> Outcome {
+    let Some(dir) = cfg.config.state_dir(paths, euid()) else {
+        return Outcome::fail(exit::FAILURE, "cannot determine a state directory");
+    };
+    let sessions = match Store::open_read_only(&dir) {
+        Ok(None) => Vec::new(),
+        Ok(Some(store)) => match store.list_sessions(50) {
+            Ok(s) => s,
+            Err(e) => return Outcome::fail(exit::FAILURE, e),
+        },
+        Err(e) => return Outcome::fail(exit::FAILURE, e),
+    };
+    if inv.json {
+        return to_json(&sessions);
+    }
+    if sessions.is_empty() {
+        return Outcome::ok("No sensor sessions recorded.\n".into());
+    }
+    let unknown = || "?".to_owned();
+    let rows: Vec<Vec<String>> = sessions
+        .iter()
+        .map(|s| {
+            let sensor = s.sensor.as_ref();
+            vec![
+                s.id.to_string(),
+                s.started_at.clone(),
+                s.ended_at.clone().unwrap_or_else(|| "(active)".into()),
+                s.counters.events_stored.to_string(),
+                sensor
+                    .and_then(|x| x.ring_drops)
+                    .map(|d| d.to_string())
+                    .unwrap_or_else(unknown),
+                sensor
+                    .map(|x| x.queue_drops.to_string())
+                    .unwrap_or_else(unknown),
+                s.counters.collector_drops.to_string(),
+                s.counters.storage_drops.to_string(),
+                s.counters.rejected.to_string(),
+                s.end_reason.clone().unwrap_or_default(),
+            ]
+        })
+        .collect();
+    let mut text = table(
+        &[
+            "ID",
+            "STARTED",
+            "ENDED",
+            "STORED",
+            "RING-DROPS",
+            "SENSOR-DROPS",
+            "COLLECTOR-DROPS",
+            "STORAGE-DROPS",
+            "REJECTED",
+            "END",
+        ],
+        &rows,
+    );
+    text.push_str(
+        "\nRING-DROPS: kernel ring buffer full. SENSOR-DROPS: sensor queue full.\n\
+         COLLECTOR-DROPS: collector queue full. STORAGE-DROPS: database size cap reached.\n",
+    );
+    Outcome::ok(text)
+}
+
+fn collect_cmd(
+    paths: &HostPaths,
+    cfg: &LoadedConfig,
+    sensor_uid: Option<u32>,
+    duration: Option<u64>,
+) -> Outcome {
+    let c = &cfg.config;
+    let Some(runtime) = c.runtime_dir(paths, euid()) else {
+        return Outcome::fail(
+            exit::FAILURE,
+            "no runtime directory: XDG_RUNTIME_DIR is not set; set general.runtime_dir",
+        );
+    };
+    let socket = runtime.join(SOCKET_FILE);
+    let mut store = match open_store(paths, cfg) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(exit::FAILURE, e),
+    };
+    let listener = match collector::bind(&socket) {
+        Ok(l) => l,
+        Err(e) => return Outcome::fail(exit::FAILURE, e),
+    };
+    let settings = collector::Settings {
+        socket: socket.clone(),
+        sensor_uid: sensor_uid.unwrap_or(c.collector.sensor_uid),
+        max_frame_bytes: c.ipc.max_frame_bytes,
+        queue_capacity: c.sensor.queue_capacity as usize,
+        batch_size: c.collector.batch_size as usize,
+        batch_max_delay: Duration::from_millis(u64::from(c.collector.batch_max_delay_ms)),
+        events_days: c.retention.events_days,
+        max_database_mb: c.retention.max_database_mb,
+        duration: duration.map(Duration::from_secs),
+        max_sessions: None,
+    };
+    let me = euid()
+        .map(|u| u.to_string())
+        .unwrap_or_else(|| "UID".into());
+    eprintln!(
+        "atala: collecting into {}\n\
+         atala: listening on {} (accepting uid {}){}\n\
+         atala: start the sensor in another terminal:\n\
+         \x20   sudo atala-sensor run --socket {} --collector-uid {me} --sources {} --ring-buffer-kib {} --queue {}",
+        sanitize(&store.path().display().to_string()),
+        sanitize(&socket.display().to_string()),
+        settings.sensor_uid,
+        match duration {
+            Some(d) => format!(" for {d} s"),
+            None => "; stop with Ctrl-C".into(),
+        },
+        sanitize(&socket.display().to_string()),
+        c.sensor.sources.join(","),
+        c.sensor.ring_buffer_kib,
+        c.sensor.queue_capacity
+    );
+    let result = collector::run(&mut store, &listener, &settings, &mut |m| {
+        eprintln!("atala: {}", sanitize(m));
+    });
+    drop(listener);
+    let _ = std::fs::remove_file(&socket);
+    match result {
+        Ok(summary) => Outcome::ok(format!(
+            "Sessions: {}, rejected connections: {}\n\
+             Events stored: {}, collector drops: {}, storage drops: {}, rejected: {}\n\
+             Sensor ring drops: {}, sensor queue drops: {}\n",
+            summary.sessions,
+            summary.rejected_connections,
+            summary.counters.events_stored,
+            summary.counters.collector_drops,
+            summary.counters.storage_drops,
+            summary.counters.rejected,
+            summary.ring_drops,
+            summary.sensor_queue_drops
+        )),
+        Err(e) => Outcome::fail(exit::FAILURE, e),
+    }
 }
