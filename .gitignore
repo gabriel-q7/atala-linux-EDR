@@ -1,0 +1,39 @@
+# Rust build output
+/target/
+
+# Generated evidence, discovery reports, benchmarks and VM disks.
+# Keep only the README; raw results are machine-specific and may be large.
+/results/*
+!/results/README.md
+
+# Generated reports (templates stay versioned)
+/reports/generated/
+
+# Local configuration (the example stays versioned)
+/configs/*.toml
+!/configs/atala.example.toml
+*.local.toml
+
+# Temporary files written atomically by automation
+*.tmp.*
+
+# VM images must never be committed
+*.qcow2
+*.img
+*.iso
+
+# SQLite databases from local runs
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Editors and OS
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+
+# Local tooling caches
+/graphify-out/cache/

@@ -1,0 +1,120 @@
+# 3. System Architecture
+
+> **Everything in this document except Section 3.6 is [Proposed].** It is the
+> intended design, recorded so that Phase 1+ work has a direction. It will be
+> revised when prototypes produce evidence. Decisions are tracked in
+> [ADRs](../adr/README.md).
+
+## 3.1 Overview
+
+```text
+                 kernel space
+  ┌──────────────────────────────────────────────┐
+  │  eBPF programs (tracepoints, later LSM/kprobe)│
+  │  └── ring buffer (bounded, per-CPU fallback)  │
+  └───────────────┬──────────────────────────────┘
+                  │ read-only observations
+  ┌───────────────▼──────────────┐  privileged: CAP_BPF, CAP_PERFMON
+  │ atala-sensor                 │  - loads/attaches BPF programs
+  │  - capability discovery      │  - no storage, no rules, no network
+  │  - minimal decoding          │
+  │  - bounded queue + drop count│
+  └───────────────┬──────────────┘
+                  │ Unix domain socket (peer creds checked, size-limited)
+  ┌───────────────▼──────────────┐  unprivileged system user "atala"
+  │ atalad                       │
+  │  - inventory collector       │
+  │  - normalizer                │
+  │  - detection engine          │
+  │  - storage (SQLite)          │
+  │  - alert generation          │
+  └───────────────┬──────────────┘
+                  │ Unix domain socket (group-restricted)
+  ┌───────────────▼──────────────┐  invoking user
+  │ atala (CLI)                  │
+  └──────────────────────────────┘
+```
+
+Three binaries, two long-running processes. This is the minimum that allows
+privilege separation; it is not a microservice architecture.
+
+## 3.2 Components
+
+| Component | Responsibility | Privileges | Phase |
+|---|---|---|---|
+| `atala-sensor` | Load and attach eBPF programs, read the ring buffer, apply minimal decoding, forward events, count drops. | `CAP_BPF` + `CAP_PERFMON` (kernel ≥ 5.8); `CAP_SYS_ADMIN` only where older kernels require it. | 2 |
+| `atalad` | Inventory, normalization, detection, storage, alerting, CLI API. | Unprivileged dedicated user; read access to `/proc` and selected files. | 1 (inventory), 2–4 |
+| `atala` | User-facing CLI. Talks to `atalad`; never to the sensor. | Invoking user, member of group `atala`. | 0 (stub), 1+ |
+| Rules | Declarative files evaluated by `atalad`. | Data only; never executed. | 4 |
+| Storage | SQLite database owned by the `atala` user. | File permissions `0600`. | 1 |
+
+In Phase 1 there is no sensor: `atalad` (or the CLI directly, if a daemon is
+not yet justified) performs read-only inventory without elevated privileges.
+
+## 3.3 Data flow and backpressure
+
+1. eBPF programs write fixed-size records into a BPF ring buffer of
+   configurable size. If the buffer is full, the program increments a
+   per-CPU drop counter map instead of blocking.
+2. The sensor drains the ring buffer into a bounded in-memory queue. If the
+   queue is full, the sensor drops the newest events and increments a
+   counter. Drops are never silent: counters are forwarded to `atalad`.
+3. `atalad` receives batches, normalizes them, deduplicates repeated
+   identical events within a short window, and writes in batched SQLite
+   transactions.
+4. Detection runs off the collection path on normalized events, so slow
+   rules cannot stall collection.
+5. Retention jobs delete events older than the configured window.
+
+All queue sizes, batch sizes and intervals are configuration values with
+safe defaults (see [configs/atala.example.toml](../configs/atala.example.toml)).
+
+## 3.4 Event schema (direction)
+
+A versioned, minimal envelope:
+
+```text
+schema_version, event_id, timestamp_ns (monotonic + wall clock),
+source (sensor|inventory|reconcile), kind (process.exec, process.exit, ...),
+host-local identifiers (pid, ppid, uid, gid, exe path),
+kind-specific fields, collection metadata (drops since last event)
+```
+
+Command-line arguments and environment variables are excluded by default
+(see [09-privacy-policy.md](09-privacy-policy.md)).
+
+## 3.5 Module map
+
+Directory names follow the layout requested for the repository. How they map
+to Rust crates and modules is described in
+[internal/README.md](../internal/README.md) and decided in
+[ADR 0001](../adr/0001-implementation-language.md).
+
+| Directory | Planned content |
+|---|---|
+| `cmd/atala` | CLI binary crate **[Implemented: stub]** |
+| `internal/events` | Event schema and normalization |
+| `internal/collector` | Bounded transport from the sensor |
+| `internal/inventory` | Read-only host inventory |
+| `internal/detection` | Rule engine, correlation, scoring |
+| `internal/storage` | SQLite persistence and retention |
+| `internal/ipc` | Framing, peer-credential checks, size limits |
+| `internal/config` | Configuration loading and validation |
+| `internal/alerts` | Alert model and notification sinks |
+| `internal/platform` | Kernel/distribution capability discovery |
+| `sensor/` | eBPF programs and the privileged loader |
+
+## 3.6 What exists now [Implemented]
+
+- A Cargo workspace with one dependency-free crate, `cmd/atala`, providing
+  `version`, `status` and `help`.
+- Bash automation for discovery, build, quality checks, evidence and reports
+  (see [automation/README.md](../automation/README.md)).
+
+## 3.7 Open questions
+
+- Whether Phase 1 inventory needs a daemon or can be CLI-driven on demand.
+- Serialization format on the IPC channels (ADR 0003 leaves this open).
+- eBPF program language (Rust via aya-ebpf vs. C with CO-RE), see ADR 0002.
+- Whether file-integrity events use fanotify, eBPF LSM hooks or periodic
+  reconciliation only, given privilege and portability costs.

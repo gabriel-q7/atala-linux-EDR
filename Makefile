@@ -1,0 +1,106 @@
+# Atala Linux - development entry points.
+#
+# Every target is unprivileged: none installs packages, needs root, changes
+# system configuration or loads eBPF programs. Targets are thin wrappers
+# around scripts in automation/, which carry the logic and --help text.
+
+SHELL := bash
+.SHELLFLAGS := -Eeuo pipefail -c
+.DEFAULT_GOAL := help
+MAKEFLAGS += --no-builtin-rules --warn-undefined-variables
+
+AUTO := automation
+
+# Optional: PID=<pid> DURATION=<s> SCENARIO=<name> for `make benchmark`.
+PID ?=
+DURATION ?= 60
+SCENARIO ?= idle
+# Optional: EVIDENCE=<dir> for `make report`.
+EVIDENCE ?=
+
+.PHONY: help
+help: ## Show this help
+	@printf 'Atala Linux make targets:\n\n'
+	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | \
+		awk -F ':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
+
+##@ Environment
+.PHONY: env discover check-ebpf check-virt deps
+env: ## Validate the development environment (read-only)
+	@$(AUTO)/development/validate-env.sh
+
+deps: ## List development tools and versions
+	@$(AUTO)/host/check-dependencies.sh
+
+discover: ## Write a host discovery report under results/host/
+	@$(AUTO)/host/discover-host.sh
+
+check-ebpf: ## Show kernel/eBPF capability indicators (no BPF loaded)
+	@$(AUTO)/host/check-ebpf.sh
+
+check-virt: ## Show virtualization capabilities
+	@$(AUTO)/host/check-virtualization.sh
+
+##@ Build and quality
+.PHONY: build release fmt fmt-check lint lint-strict check-repo
+build: ## Debug build of the workspace
+	@$(AUTO)/development/build.sh
+
+release: ## Release build of the workspace
+	@$(AUTO)/development/build.sh --release
+
+fmt: ## Apply formatting (shfmt, rustfmt)
+	@$(AUTO)/development/format.sh --write
+
+fmt-check: ## Check formatting without changing files
+	@$(AUTO)/development/format.sh --check
+
+lint: ## Static analysis (bash -n, ShellCheck, Clippy); missing tools are SKIPPED
+	@$(AUTO)/development/lint.sh
+
+lint-strict: ## Static analysis where skipped tools count as failures
+	@$(AUTO)/development/lint.sh --strict
+
+check-repo: ## Repository structure, naming, links, JSON/TOML and ADR checks
+	@$(AUTO)/development/check-repo.sh
+
+##@ Tests and evidence
+.PHONY: test test-unit test-automation test-quick diagnostics benchmark report summary
+test: ## Run all suites and write evidence under results/tests/
+	@$(AUTO)/testing/run-tests.sh --suite all
+
+test-unit: ## Rust unit tests with evidence
+	@$(AUTO)/testing/run-tests.sh --suite unit
+
+test-automation: ## Automation behaviour tests with evidence
+	@$(AUTO)/testing/run-tests.sh --suite automation
+
+test-quick: ## All suites without writing evidence
+	@$(AUTO)/testing/run-tests.sh --suite all --no-evidence
+
+diagnostics: ## Collect kernel/eBPF diagnostics under results/diagnostics/
+	@$(AUTO)/evidence/collect-diagnostics.sh
+
+benchmark: ## Sample a process: make benchmark PID=<pid> [DURATION=60] [SCENARIO=idle]
+	@if [[ -z "$(PID)" ]]; then echo "Usage: make benchmark PID=<pid> [DURATION=60] [SCENARIO=idle]" >&2; exit 2; fi
+	@$(AUTO)/benchmarking/measure-process.sh --pid "$(PID)" --duration "$(DURATION)" --scenario "$(SCENARIO)"
+
+report: ## Render report.md for one evidence dir: make report EVIDENCE=<dir>
+	@if [[ -z "$(EVIDENCE)" ]]; then echo "Usage: make report EVIDENCE=<evidence-dir>" >&2; exit 2; fi
+	@$(AUTO)/reporting/generate-report.sh "$(EVIDENCE)"
+
+summary: ## Aggregate all evidence into reports/generated/summary.md
+	@$(AUTO)/reporting/aggregate-results.sh --output reports/generated/summary.md
+
+##@ Aggregates
+.PHONY: check check-strict clean
+check: fmt-check lint test-quick check-repo ## Everything a PR must pass (tools may be SKIPPED)
+
+check-strict: ## Like check, but missing ShellCheck/shfmt fail (CI)
+	@$(AUTO)/development/format.sh --check --strict
+	@$(AUTO)/development/lint.sh --strict
+	@$(AUTO)/testing/run-tests.sh --suite all --no-evidence
+	@$(AUTO)/development/check-repo.sh
+
+clean: ## Remove build output (target/). Evidence in results/ is kept.
+	@cargo clean

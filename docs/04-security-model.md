@@ -1,0 +1,97 @@
+# 4. Security Model
+
+## 4.1 Security goals
+
+1. Atala must not make the host less secure than it was without Atala.
+2. Atala must never change the system it observes (read-only policy).
+3. Privilege is confined to the smallest possible component.
+4. Collected data cannot be turned into actions (no command execution from
+   event content).
+5. Atala's own state (database, sockets, config) is protected from other
+   unprivileged users.
+6. Failures and blind spots are visible to the user.
+
+## 4.2 Non-goals and honest limits
+
+- **Kernel compromise.** An attacker with kernel or root control can disable,
+  blind or deceive any local EDR, including Atala. Atala can at best detect
+  some of the steps leading to that point.
+- **Tamper-proofing.** Atala does not try to hide from or resist root. It
+  reports when its own components stop unexpectedly [Planned].
+- **Completeness.** Atala does not detect every malicious behaviour. Rules
+  cover documented scenarios; everything else is a known gap.
+
+## 4.3 Threat model (summary)
+
+| Actor | Capability | Atala's stance |
+|---|---|---|
+| Malicious process running as the desktop user | Runs code, writes user files, adds user persistence | Primary detection target [Planned] |
+| Malicious process that obtained root | Full control | May detect the escalation or later persistence; cannot be trusted afterwards |
+| Other local unprivileged user | Reads world-readable files, connects to sockets | Must not read Atala data or talk to the sensor |
+| Crafted data in events (file names, process names) | Control characters, very long strings, fake paths | Treated as untrusted data: length-limited, escaped on display, never executed |
+| Remote network attacker | — | No network-facing API exists or is planned |
+
+## 4.4 Privilege separation [Proposed]
+
+| Component | Runs as | Capabilities | Can access |
+|---|---|---|---|
+| `atala-sensor` | root-started, capabilities reduced at start, or a systemd unit with `AmbientCapabilities=` | `CAP_BPF`, `CAP_PERFMON` (Linux ≥ 5.8). `CAP_SYS_ADMIN` only on kernels without `CAP_BPF`, documented per kernel. `CAP_SYS_RESOURCE` only if memlock limits require it (kernels < 5.11). | BPF syscalls, its socket. No database, no rules, no network. |
+| `atalad` | dedicated system user `atala` | none | `/proc` (subject to `hidepid`), configured read-only paths, its database and sockets |
+| `atala` CLI | invoking user in group `atala` | none | `atalad`'s CLI socket only |
+
+Planned systemd hardening for both services: `NoNewPrivileges=yes`,
+`ProtectSystem=strict`, `ProtectHome=read-only` (where inventory needs it)
+or `yes`, `PrivateTmp=yes`, `PrivateNetwork=yes` for the sensor,
+`RestrictAddressFamilies=AF_UNIX`, `SystemCallFilter=@system-service bpf`,
+`CapabilityBoundingSet=` limited to the list above, `MemoryDenyWriteExecute=yes`,
+`LockPersonality=yes`, `RestrictNamespaces=yes`. See
+[deployments/README.md](../deployments/README.md).
+
+## 4.5 Permitted privileged operations
+
+| Operation | Who | Why | Status |
+|---|---|---|---|
+| Load and attach observational eBPF programs | sensor | Runtime visibility of exec/exit/network | [Planned] Phase 2 |
+| Read BPF maps and ring buffers | sensor | Receive events and drop counters | [Planned] Phase 2 |
+| Create `/run/atala/` sockets | systemd (`RuntimeDirectory=`) | IPC | [Planned] |
+
+Everything else is forbidden: no process signals, no file writes outside
+Atala's own state directories, no permission changes, no firewall, account
+or service changes, no BPF programs that can modify behaviour (e.g. no
+`bpf_send_signal`, no `bpf_override_return`, no LSM programs that deny
+operations, no XDP/TC programs that drop packets).
+
+## 4.6 IPC security [Proposed]
+
+Decided in [ADR 0003](../adr/0003-local-ipc.md):
+
+- Unix domain sockets in `/run/atala/` (filesystem permissions apply), never
+  abstract-namespace sockets.
+- Every connection's peer is checked with `SO_PEERCRED`: the sensor socket
+  accepts only the sensor's UID; the CLI socket accepts root and group `atala`.
+- Length-prefixed frames with a hard maximum size; oversized frames close the
+  connection.
+- Per-connection rate and queue limits; slow consumers are disconnected rather
+  than allowed to exhaust memory.
+- Versioned message schema; unknown versions are rejected.
+
+## 4.7 Handling untrusted data
+
+- All strings from the kernel or filesystem are length-bounded at the source.
+- Terminal output escapes control characters to prevent terminal injection.
+- No event field is ever passed to a shell, `exec`, a format string or a
+  template engine that can execute code.
+- Rule files are data; the rule language has no code execution, file access
+  or network access.
+
+## 4.8 Automation safety [Implemented]
+
+- No automation script requires root; `discover-host.sh` warns if run as root.
+- Scripts that change state (`test-vm.sh`) support `--dry-run` and refuse
+  destructive operations without `--yes`.
+- No script installs packages, changes sysctls, loads modules or BPF programs.
+- `--container` options are opt-in because they may pull images; containers
+  run with `--network none`, `--read-only`, `--cap-drop ALL`,
+  `no-new-privileges`.
+- Discovery output excludes hostname, user name, home paths, environment
+  variables, serial numbers and network addresses (tested).

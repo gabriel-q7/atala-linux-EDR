@@ -1,0 +1,23 @@
+[workspace]
+resolver = "3"
+members = ["cmd/atala"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/gabriel-q7/atala-linux-EDR"
+description = "Atala Linux: lightweight personal Endpoint Detection and Response for Linux"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

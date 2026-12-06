@@ -1,0 +1,100 @@
+# 8. Testing Strategy
+
+## 8.1 Test levels
+
+| Level | Purpose | Where it runs | Status |
+|---|---|---|---|
+| Unit | Logic in isolation (CLI parsing, rule matching, schema) | Host, `cargo test` | [Implemented] for the CLI |
+| Automation | Behaviour of Bash automation (exit codes, JSON shape, privacy, manifests) | Host, unprivileged, temp dirs | [Implemented] |
+| Integration | Components together; anything touching the kernel (eBPF load/attach, IPC with real peers) | **KVM/QEMU VM** | [Planned] Phase 2 |
+| End-to-end | Install → run → synthetic activity → alert visible in CLI | VM | [Planned] Phase 4–5 |
+| Security | Privilege review, IPC fuzzing/peer checks, untrusted input handling, no-remediation guarantees | VM + host for static checks | [Planned] Phase 6 |
+| Performance | Idle CPU/RSS, footprint, event throughput and loss | VM and host | Tooling [Implemented]; runs [Planned] |
+| Compatibility | Sensor and inventory across kernels and distributions | VMs per distro/kernel | [Planned] Phase 2+ |
+
+Run with:
+
+```bash
+make test            # unit + automation, writes evidence
+make test-quick      # same, no evidence
+automation/testing/run-tests.sh --help
+```
+
+Suites that do not exist yet (`integration`, `e2e`, `security`,
+`performance`) are rejected by the runner as "not implemented" rather than
+reported as passing.
+
+## 8.2 Isolation rules
+
+| Need | Use | Not |
+|---|---|---|
+| Userspace tooling (linters, formatters) | Native tools, or opt-in pinned containers (`--container`) | — |
+| Supporting services (none yet) | Docker/Compose | — |
+| Anything that loads BPF programs or needs privileges | Disposable KVM VM with its own kernel | Privileged containers (`--privileged` shares the host kernel and is not a security boundary) |
+| Synthetic "suspicious" behaviour | Disposable VM, snapshot first | Host |
+
+Real malware, ransomware, exploits or destructive payloads are never used.
+Scenarios are benign imitations (e.g. a script that copies itself into
+`~/.config/autostart`), documented in `tests/fixtures/` [Planned].
+
+## 8.3 VM workflow [Implemented: tooling]
+
+[test-vm.sh](../automation/testing/test-vm.sh) manages disposable overlays:
+
+```bash
+# 1. Obtain and verify a base cloud image yourself (checksum + signature).
+# 2. Create an overlay; the base image is never modified. A "clean" snapshot is taken.
+automation/testing/test-vm.sh create --name deb12 --base-image ~/images/debian-12.qcow2
+# 3. Print the isolated QEMU command, review it, run it.
+automation/testing/test-vm.sh command --name deb12
+# 4. Snapshot before an experiment, revert afterwards.
+automation/testing/test-vm.sh snapshot --name deb12 --snapshot before-exp1
+automation/testing/test-vm.sh revert --name deb12 --snapshot clean --yes
+```
+
+Isolation defaults of the generated command: no network (`-nic none`;
+`--network user` gives user-mode NAT with `restrict=on`), no shared folders,
+no USB, no clipboard/SPICE agent, no graphics, serial console only, QEMU
+seccomp sandbox on. Internet access, when required (e.g. package install in
+the guest), should be enabled temporarily in a separate preparation step and
+the result snapshotted.
+
+The script does not download images, install packages or change host
+virtualization settings. `/dev/kvm` access problems are reported with exit
+code 4 and no changes.
+
+## 8.4 Evidence conventions [Implemented]
+
+Every test or benchmark run can write a timestamped evidence directory:
+
+```text
+results/<category>/<UTC timestamp>-<scenario>/
+├── metadata.json     timestamp, pseudonymous host id, distro, kernel, arch, tool versions, git commit
+├── summary.json      kind (tests|benchmark), totals/measurements, targets, status
+├── results.json/.csv per-test: suite, test, expected, actual, status   (tests)
+├── samples.csv       raw measurements                                  (benchmarks)
+├── logs/             raw tool output
+├── report.md         rendered by generate-report.sh (optional)
+└── manifest.sha256   SHA-256 of every file above
+```
+
+Rules:
+
+- Expected and actual results are recorded separately; status is derived.
+- Missing data is recorded as missing, never filled in.
+- `generate-report.sh` refuses to report on evidence whose manifest no
+  longer verifies.
+- `results/` is git-ignored (machine-specific, potentially large). Scripts,
+  templates and documentation are versioned instead.
+
+## 8.5 Writing tests
+
+- Rust: unit tests next to the code (`#[cfg(test)]`); integration tests in a
+  crate's `tests/` directory once there is a library to test.
+- Automation: add a function to
+  [tests/integration/test-automation.sh](../tests/integration/test-automation.sh)
+  and register it with `t "<description>" <function>`. Tests must be
+  unprivileged and write only below `$TMP`.
+- Every bug fix comes with a test that fails without the fix.
+
+See [tests/README.md](../tests/README.md) for directory conventions.

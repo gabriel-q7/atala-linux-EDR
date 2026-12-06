@@ -1,0 +1,61 @@
+# automation/
+
+Bash automation for Atala Linux. Every script supports `--help`, validates
+its arguments, uses the shared exit codes and writes logs to stderr and
+machine-readable output to stdout.
+
+**None of these scripts needs root, installs packages, changes system
+configuration or loads eBPF programs.**
+
+## Exit codes
+
+| Code | Meaning |
+|---:|---|
+| 0 | Success |
+| 1 | A check or step failed |
+| 2 | Invalid arguments |
+| 3 | A required tool is missing |
+| 4 | Required capability unavailable on this host |
+
+## Scripts
+
+| Script | Purpose | Changes state? |
+|---|---|---|
+| `common/lib.sh` | Shared helpers (sourced): logging, exit codes, dry-run `run`, JSON helpers, pseudonymous host id, evidence directories | — |
+| `common/devtools.sh` | Shared resolution of ShellCheck/shfmt (native or opt-in container) | — |
+| `host/discover-host.sh` | Full host discovery → `host-discovery.json` + `.md` | writes `results/host/` |
+| `host/check-ebpf.sh` | Kernel config, BTF, headers, sysctls, LSM, lockdown, bpffs/tracefs, capability indicators | no |
+| `host/check-virtualization.sh` | CPU extensions, `/dev/kvm`, KVM module/nesting, QEMU/libvirt | no |
+| `host/check-dependencies.sh` | Development tool availability and versions | no |
+| `development/validate-env.sh` | Fails (exit 3) when required/build tools are missing | no |
+| `development/build.sh` | `cargo build --locked` (debug or `--release`) | writes `target/` |
+| `development/format.sh` | shfmt + rustfmt; `--check` (default) or `--write` | `--write` only |
+| `development/lint.sh` | `bash -n`, ShellCheck, Clippy; `--strict` fails on skipped tools | no |
+| `development/check-repo.sh` | Structure, naming, script conventions, JSON/TOML, links, ADR sections, secrets | no |
+| `testing/run-tests.sh` | Runs suites, records per-test evidence | writes `results/tests/` |
+| `testing/test-vm.sh` | Disposable QEMU/KVM overlays, snapshots, isolated command line; `--dry-run`, guarded `revert` | writes `results/vm/` |
+| `evidence/collect-system-info.sh` | Run metadata JSON | optional file |
+| `evidence/generate-manifest.sh` | Create/verify `manifest.sha256` | writes manifest |
+| `evidence/collect-diagnostics.sh` | eBPF indicators, filtered kernel log, Atala service logs | writes `results/diagnostics/` |
+| `benchmarking/measure-process.sh` | Sample CPU/RSS of a PID against targets | writes `results/benchmarks/` |
+| `benchmarking/measure-footprint.sh` | Disk footprint against the 500 MB target | no |
+| `reporting/generate-report.sh` | Markdown report from one evidence directory (verifies manifest first) | writes `report.md` |
+| `reporting/aggregate-results.sh` | Summary of all evidence: tests, benchmarks, host compatibility | optional file |
+
+Most scripts are wrapped by `make` targets; run `make help`.
+
+## Environment variables
+
+| Variable | Effect |
+|---|---|
+| `ATALA_RESULTS_DIR` | Evidence root (default `results/`) |
+| `ATALA_VM_DIR` | VM overlay root (default `results/vm/`) |
+| `ATALA_DRY_RUN=1` | `run` prints commands instead of executing them |
+| `ATALA_QUIET=1` | Suppress INFO/OK logs |
+| `ATALA_USE_CONTAINER=1` | Same as `--container` for lint/format |
+
+## Conventions
+
+See [CONTRIBUTING.md](../CONTRIBUTING.md#bash). In short: `set -Eeuo pipefail`,
+quote everything, no `eval`, `--help`, `--dry-run` for state changes,
+`LC_ALL=C` for parsing, never collect secrets or personal data.

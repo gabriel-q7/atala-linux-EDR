@@ -1,0 +1,19 @@
+[package]
+name = "atala"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+publish = false
+
+[[bin]]
+name = "atala"
+path = "src/main.rs"
+
+[dependencies]
+# Intentionally empty in Phase 0. Every dependency must be justified in a PR.
+
+[lints]
+workspace = true

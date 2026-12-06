@@ -1,0 +1,75 @@
+# Contributing to Atala Linux
+
+Thank you for helping. Atala is a security tool, so correctness, honesty
+about coverage and minimal privileges matter more than feature count.
+
+## Ground rules
+
+1. **Read-only.** No change may make Atala kill processes, modify files,
+   permissions, accounts, services or firewall rules, or remediate anything.
+   Changing that policy requires a new ADR.
+2. **No false claims.** Documentation, CLI output and reports must separate
+   implemented, planned and unvalidated functionality. Never fabricate test
+   results or benchmark numbers.
+3. **Privacy by default.** Do not add collection of command-line arguments,
+   environment variables, process memory or file contents to the default
+   configuration. See [docs/09-privacy-policy.md](docs/09-privacy-policy.md).
+4. **Least privilege.** Anything needing root or capabilities must be isolated
+   in the sensor, documented in [docs/04-security-model.md](docs/04-security-model.md)
+   and justified in the pull request.
+5. **No real malware.** Security tests use benign synthetic activity in
+   disposable VMs only.
+
+## Workflow
+
+```bash
+make env      # check your toolchain
+make fmt      # apply formatting (shfmt + rustfmt)
+make check    # format check, lint, tests, repository checks
+```
+
+`make check` must pass before a pull request is opened. If ShellCheck or shfmt
+are not installed, those checks are reported as SKIPPED; CI uses
+`make check-strict`, where skipped checks fail.
+
+## Coding conventions
+
+### Rust
+
+- Edition 2024, MSRV in `Cargo.toml`. `unsafe` is forbidden workspace-wide
+  until a reviewed need exists (the eBPF loader may require an exception).
+- `cargo clippy -D warnings` and `cargo fmt` clean.
+- Every new dependency needs a one-line justification in the PR. Prefer the
+  standard library.
+- Errors are explicit; no silent fallbacks when a monitoring feature is
+  unavailable.
+
+### Bash
+
+- `#!/usr/bin/env bash` and `set -Eeuo pipefail` in executable scripts.
+- Source `automation/common/lib.sh` for logging, exit codes and helpers.
+- Validate arguments, provide `--help`, quote every expansion, never use
+  `eval`.
+- Use the shared exit codes: 0 ok, 1 failure, 2 usage, 3 missing dependency,
+  4 unsupported.
+- State-changing scripts support `--dry-run` and refuse destructive actions
+  without explicit confirmation.
+- Logs go to stderr; machine-readable output to stdout.
+- Format with `shfmt -i 2 -ci`; pass ShellCheck.
+
+### Documentation
+
+- English only.
+- Mark status explicitly: **[Implemented]**, **[Planned]**, **[Proposed]**,
+  **[Unvalidated]**.
+- Architecture changes are recorded as ADRs in [adr/](adr/README.md).
+
+## Commits
+
+Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`,
+`refactor:`), imperative mood, English.
+
+## Reporting security issues
+
+Do not open a public issue for a vulnerability in Atala itself. Contact the
+maintainer privately through the repository's security advisory feature.

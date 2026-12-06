@@ -1,0 +1,70 @@
+# Atala Linux example configuration.
+#
+# STATUS: Phase 0. No Atala component reads this file yet. It documents the
+# intended configuration surface and its privacy-preserving defaults.
+# Copy to /etc/atala/atala.toml (planned location) when configuration support
+# lands in Phase 1. Unknown keys will be rejected.
+
+[general]
+# Log level for background components: error | warn | info | debug
+log_level = "warn"
+# Directory for the SQLite database (owned by the "atala" system user).
+state_dir = "/var/lib/atala"
+# Directory for Unix domain sockets (created by systemd RuntimeDirectory=).
+runtime_dir = "/run/atala"
+
+[privacy]
+# Command-line arguments often contain secrets. Off by default.
+collect_command_line = false
+# Environment variables are never collected; this key exists to make that explicit.
+collect_environment = false
+# File contents are never collected; only metadata and hashes of configured files.
+collect_file_contents = false
+
+[retention]
+events_days = 7
+alerts_days = 90
+# Hard cap for the database; health turns "degraded" when reached.
+max_database_mb = 256
+
+[sensor]
+# eBPF sensor (Phase 2). If the kernel lacks required features, the sensor
+# stays disabled and `atala status` reports it.
+enabled = true
+# Kernel ring buffer size per sensor, in KiB (power of two).
+ring_buffer_kib = 1024
+# Bounded user-space queue; events beyond this are dropped and counted.
+queue_capacity = 8192
+# Event sources to enable when supported by the kernel.
+sources = ["process_exec", "process_exit"]
+
+[collector]
+# Batch size and maximum delay for database writes.
+batch_size = 256
+batch_max_delay_ms = 500
+# Identical events within this window are counted instead of stored again.
+dedup_window_ms = 1000
+
+[inventory]
+# Interval for periodic reconciliation (seconds). Avoid aggressive polling.
+reconcile_interval_s = 900
+# Security-sensitive files whose metadata (and SHA-256) are tracked.
+sensitive_paths = [
+  "/etc/passwd",
+  "/etc/group",
+  "/etc/sudoers",
+  "/etc/ssh/sshd_config",
+  "/etc/ld.so.preload",
+]
+# Hash only these files, and only when metadata changed. No full-system hashing.
+hash_sensitive_files = true
+
+[alerts]
+# Optional desktop notifications through D-Bus (Phase 5).
+desktop_notifications = false
+# Minimum severity to notify: info | low | medium | high
+notify_min_severity = "medium"
+
+[ipc]
+# Maximum size of one IPC frame in bytes (ADR 0003).
+max_frame_bytes = 65536

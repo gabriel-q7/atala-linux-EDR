@@ -1,0 +1,95 @@
+# 2. Requirements
+
+Requirement IDs are stable and referenced by tests and ADRs. The **Phase**
+column is the roadmap phase expected to satisfy the requirement; every
+functional requirement below is **[Planned]** unless marked otherwise.
+
+## 2.1 Functional requirements
+
+### Inventory (Phase 1)
+
+| ID | Requirement | Phase |
+|---|---|---|
+| FR-INV-1 | List running processes with PID, PPID, UID, executable path and start time. Command-line arguments are excluded by default. | 1 |
+| FR-INV-2 | List local users and groups from the account databases (no password hashes). | 1 |
+| FR-INV-3 | List system and user systemd units, their state and unit file paths. | 1 |
+| FR-INV-4 | List installed packages through the distribution package manager database, where supported. | 1 |
+| FR-INV-5 | List listening sockets and established connections (addresses, ports, owning process). | 1 |
+| FR-INV-6 | Record metadata (owner, mode, size, mtime, hash) of a configured list of security-sensitive files. | 1 |
+| FR-INV-7 | Store an initial baseline of inventory data. | 1 |
+
+### Runtime events (Phase 2)
+
+| ID | Requirement | Phase |
+|---|---|---|
+| FR-EVT-1 | Observe process execution and termination through eBPF. | 2 |
+| FR-EVT-2 | Maintain parent-child process relationships. | 2 |
+| FR-EVT-3 | Observe selected network events (e.g. outbound connect, listen). | 2 |
+| FR-EVT-4 | Normalize observations into a versioned event schema. | 2 |
+| FR-EVT-5 | Report dropped or lost events with counters visible in the CLI. | 2 |
+| FR-EVT-6 | Discover kernel capabilities at start and report unavailable event sources. | 2 |
+
+### Persistence and integrity (Phase 3)
+
+| ID | Requirement | Phase |
+|---|---|---|
+| FR-PER-1 | Detect creation or modification of systemd units (system and user). | 3 |
+| FR-PER-2 | Detect changes to XDG autostart entries, shell profiles and cron/timers. | 3 |
+| FR-PER-3 | Detect changes to `~/.ssh/authorized_keys` and SSH daemon configuration. | 3 |
+| FR-PER-4 | Detect changes to configured security-sensitive files. | 3 |
+| FR-PER-5 | Verify integrity of configured executables against the baseline. | 3 |
+| FR-PER-6 | Periodically reconcile state to catch changes missed by events. | 3 |
+
+### Detection and alerts (Phases 4–5)
+
+| ID | Requirement | Phase |
+|---|---|---|
+| FR-DET-1 | Evaluate deterministic, declarative rules against events and inventory. | 4 |
+| FR-DET-2 | Correlate related events (e.g. download → execute → persist). | 4 |
+| FR-DET-3 | Compare against the baseline to flag new or changed items. | 4 |
+| FR-DET-4 | Produce an explainable risk score listing contributing factors. | 4 |
+| FR-ALR-1 | Every alert names the rule, the evidence events and the reason. | 4 |
+| FR-ALR-2 | Alerts are viewable in the CLI (`atala alerts`, `atala alerts show <id>`). | 5 |
+| FR-ALR-3 | Optional desktop notifications via D-Bus, disabled by default. | 5 |
+
+### CLI
+
+| ID | Requirement | Phase |
+|---|---|---|
+| FR-CLI-1 | `atala version` and `atala status`. | 0 — **[Implemented]** |
+| FR-CLI-2 | `atala health`, `inventory`, `config validate`. | 1 |
+| FR-CLI-3 | `atala events`. | 2 |
+| FR-CLI-4 | `atala alerts`, `alerts show <id>`, `rules list`. | 4 |
+| FR-CLI-5 | `atala diagnostics`. | 5 |
+| FR-CLI-6 | No CLI command may imply or perform remediation. | all — **[Implemented]** (unit test) |
+
+## 2.2 Non-functional requirements
+
+| ID | Requirement | Status |
+|---|---|---|
+| NFR-SEC-1 | Read-only: no process termination, file modification, permission, account, service or firewall changes. | Policy; enforced by review and tests |
+| NFR-SEC-2 | Only the sensor process holds eBPF-related capabilities (`CAP_BPF`, `CAP_PERFMON`; others only if a kernel requires them). | [Proposed] |
+| NFR-SEC-3 | IPC uses Unix domain sockets with peer-credential checks and a maximum message size. | [Proposed] (ADR 0003) |
+| NFR-SEC-4 | Event data is never interpreted as a command or passed to a shell. | Policy |
+| NFR-SEC-5 | No network-facing API. | Policy |
+| NFR-PRV-1 | Default configuration excludes command-line arguments, environment variables, process memory and file contents. | [Planned]; example config already reflects it |
+| NFR-PRV-2 | No telemetry, no automatic upload. | Policy |
+| NFR-PRV-3 | Data retention is bounded and configurable. | [Planned] |
+| NFR-PERF-1 | Idle CPU below 1% of one core (target). | [Unvalidated] |
+| NFR-PERF-2 | Idle memory 50–100 MB total (target). | [Unvalidated] |
+| NFR-PERF-3 | Installation footprint below 500 MB (target). | [Unvalidated] |
+| NFR-PERF-4 | All queues bounded, with explicit backpressure and drop accounting. | [Proposed] |
+| NFR-REL-1 | Missing kernel features degrade gracefully and are reported, never silently ignored. | [Proposed]; host checks [Implemented] |
+| NFR-REL-2 | Configuration is validated before use; invalid config fails fast. | [Planned] |
+| NFR-OPS-1 | Structured logging; quiet by default in the background. | [Planned] |
+| NFR-OPS-2 | Builds are reproducible where practical; dependencies are locked (`Cargo.lock`). | [Implemented] (lockfile) |
+| NFR-QA-1 | Every test and benchmark run can produce a timestamped evidence directory with a SHA-256 manifest. | [Implemented] |
+| NFR-QA-2 | Automation scripts are idempotent where possible, support `--help`, and `--dry-run` when they change state. | [Implemented] |
+
+## 2.3 Constraints
+
+- Linux only. x86_64 first; aarch64 is a later goal.
+- No microservices; at most three binaries (CLI, unprivileged daemon,
+  privileged sensor) [Proposed].
+- No container may be treated as a security boundary for risky tests; use VMs.
+- English for all project artifacts.
