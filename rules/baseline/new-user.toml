@@ -1,0 +1,33 @@
+id = "baseline.new-user"
+title = "Account not in the baseline"
+category = "baseline"
+description = "The latest inventory snapshot lists a user account that the baseline snapshot did not have."
+rationale = """
+A new local account can be a backdoor login. On a personal workstation the
+set of accounts rarely changes."""
+false_positives = [
+  "Creating a user yourself",
+  "Packages that create system accounts for their services",
+]
+attack = ["T1136.001"]
+
+[match]
+source = "baseline"
+all = [
+  { field = "inventory", in = ["users"] },
+  { field = "kind", in = ["added"] },
+]
+none = [ { field = "uid", in = ["0"] } ]
+
+[score]
+base = 35
+
+[[test]]
+name = "new account"
+expect = true
+fields = { inventory = "users", kind = "added", key = "user:bob", name = "bob", uid = "1001" }
+
+[[test]]
+name = "uid 0 account is another rule"
+expect = false
+fields = { inventory = "users", kind = "added", key = "user:toor", name = "toor", uid = "0" }

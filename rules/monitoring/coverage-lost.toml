@@ -1,0 +1,29 @@
+id = "monitoring.coverage-lost"
+title = "Watched location became unreadable"
+category = "monitoring"
+description = "A persistence location that Atala could read before can no longer be read completely, so changes there are not visible."
+rationale = """
+Removing read access, or filling a directory past watch.max_entries, hides
+later changes from reconciliation. Usually harmless, but you should know
+what is no longer watched."""
+false_positives = [
+  "Permission changes made by package upgrades",
+  "Running 'atala reconcile' as a different user than before",
+]
+
+[match]
+source = "change"
+all = [ { field = "kind", in = ["coverage_lost"] } ]
+
+[score]
+base = 15
+
+[[test]]
+name = "coverage lost"
+expect = true
+fields = { category = "cron", kind = "coverage_lost", path = "/etc/cron.d" }
+
+[[test]]
+name = "coverage restored"
+expect = false
+fields = { category = "cron", kind = "coverage_restored", path = "/etc/cron.d" }

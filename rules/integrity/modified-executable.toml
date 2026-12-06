@@ -1,0 +1,36 @@
+id = "integrity.modified-executable"
+title = "Executable differs from the package database"
+category = "integrity"
+description = "An executable owned by a package no longer matches the digest the package manager recorded for it."
+rationale = """
+System binaries are replaced to hide activity or capture credentials (for
+example a trojaned sudo, ssh or ls). A package upgrade updates both the file
+and the record, so a mismatch means the file changed outside the package
+manager."""
+false_positives = [
+  "Files edited or rebuilt by hand, or replaced by 'make install'",
+  "dpkg diversions, which Atala does not apply yet",
+  "An upgrade that was interrupted between writing files and recording them",
+]
+attack = ["T1554", "T1036.005"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["executables"] },
+  { field = "kind", in = ["added", "modified"] },
+  { field = "verdict", in = ["modified"] },
+]
+
+[score]
+base = 70
+
+[[test]]
+name = "binary modified"
+expect = true
+fields = { category = "executables", kind = "modified", path = "/usr/bin/sudo", verdict = "modified", verdict_before = "verified", changed = "digest,verdict" }
+
+[[test]]
+name = "upgrade keeps it verified"
+expect = false
+fields = { category = "executables", kind = "modified", path = "/usr/bin/sudo", verdict = "verified", changed = "digest" }

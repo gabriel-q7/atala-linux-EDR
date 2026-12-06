@@ -1,0 +1,33 @@
+id = "filesystem.sshd-config"
+title = "SSH server configuration changed"
+category = "filesystem"
+description = "/etc/ssh/sshd_config or a file in /etc/ssh/sshd_config.d appeared or changed."
+rationale = """
+Changes can enable root or password login, add an AuthorizedKeysFile or
+AuthorizedKeysCommand, or open another port."""
+false_positives = [
+  "Hardening or editing the SSH server configuration yourself",
+  "openssh package upgrades (reduced when the package database changed)",
+]
+attack = ["T1098.004", "T1556"]
+
+[match]
+source = "change"
+all = [
+  { field = "kind", in = ["added", "modified"] },
+  { field = "path", glob = ["/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d/*"] },
+]
+
+[score]
+base = 45
+package_activity = -30
+
+[[test]]
+name = "sshd_config edited"
+expect = true
+fields = { category = "sensitive_config", kind = "modified", path = "/etc/ssh/sshd_config" }
+
+[[test]]
+name = "client config"
+expect = false
+fields = { category = "sensitive_config", kind = "modified", path = "/etc/ssh/ssh_config" }

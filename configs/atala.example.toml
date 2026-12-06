@@ -1,9 +1,9 @@
 # Atala Linux example configuration.
 #
-# STATUS: Phase 2. The `atala` CLI reads and validates this file.
+# STATUS: Phase 4. The `atala` CLI reads and validates this file.
 # [sensor] options are passed to `atala-sensor` on its command line (the
 # privileged sensor does not read configuration files); [alerts] is
-# validated but not used yet.
+# validated but not used yet (desktop notifications are Phase 5).
 #
 # Lookup order (first file that exists wins; an invalid file is an error):
 #   1. --config PATH
@@ -99,6 +99,29 @@ paths = ["/usr/bin", "/usr/sbin", "/usr/local/bin", "/usr/local/sbin"]
 max_files = 20000
 # Executables larger than this (bytes) are reported as too large.
 max_hash_bytes = 268435456
+
+[detection]
+# Deterministic rules from rules/ (built into the binary; list them with
+# 'atala rules'). 'atala detect' evaluates events, changes and snapshots
+# recorded since its last run. Alerts are reports; nothing is changed.
+enabled = true
+# Also run detection after every 'atala reconcile' pass.
+after_reconcile = true
+# Rule ids that are not evaluated, e.g. ["process.exec-from-hidden-dir"].
+disabled_rules = []
+# A new match of the same rule on the same subject within this many seconds
+# of the alert's last match is added to that alert instead of a new one.
+dedup_window_s = 86400
+# Most runtime events evaluated per run; the rest wait for the next run.
+max_events_per_run = 500000
+# Allowlist: matching signals are scored 0 (no alert) and the reason is
+# kept in the explanation. 'rule' is an id or a prefix ending in '*';
+# 'subject' is a glob on the alert subject (usually a path; '*' stays within
+# one directory, '**' crosses directories, '~/' is your home).
+# [[detection.allow]]
+# rule = "persistence.shell-startup"
+# subject = "~/.bashrc"
+# reason = "I edit my shell configuration often"
 
 [alerts]
 # Optional desktop notifications through D-Bus (Phase 5).

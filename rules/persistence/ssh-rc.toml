@@ -1,0 +1,30 @@
+id = "persistence.ssh-rc"
+title = "SSH login script created or changed"
+category = "persistence"
+description = "~/.ssh/rc or /etc/ssh/sshrc appeared or changed."
+rationale = """
+sshd runs these scripts at every SSH login. They are rarely used
+legitimately, which makes them an attractive hiding place."""
+false_positives = ["Setting up X11 forwarding or agent handling with an rc script yourself"]
+attack = ["T1546"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["ssh_keys"] },
+  { field = "kind", in = ["added", "modified"] },
+  { field = "name", in = ["rc", "sshrc"] },
+]
+
+[score]
+base = 55
+
+[[test]]
+name = "rc created"
+expect = true
+fields = { category = "ssh_keys", kind = "added", path = "/home/u/.ssh/rc", name = "rc" }
+
+[[test]]
+name = "authorized_keys is another rule"
+expect = false
+fields = { category = "ssh_keys", kind = "added", path = "/home/u/.ssh/authorized_keys", name = "authorized_keys" }

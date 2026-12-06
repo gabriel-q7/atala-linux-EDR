@@ -1,0 +1,38 @@
+id = "persistence.user-systemd-unit"
+title = "User systemd unit created or changed"
+category = "persistence"
+description = "A systemd unit, enablement link, drop-in or generator appeared or changed in a user's home."
+rationale = """
+User units start at login without root and survive reboots, which makes
+them a popular persistence mechanism for user-level malware."""
+false_positives = [
+  "Enabling a user service yourself (systemctl --user enable)",
+  "Applications that install user units in ~/.config/systemd/user",
+]
+attack = ["T1543.002"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["systemd_user"] },
+  { field = "kind", in = ["added", "modified"] },
+  { field = "path", glob = ["/home/**", "/root/**", "~/**"] },
+]
+
+[score]
+base = 50
+
+[[test]]
+name = "new unit in the home"
+expect = true
+fields = { category = "systemd_user", kind = "added", path = "/home/u/.config/systemd/user/updater.service" }
+
+[[test]]
+name = "package-provided user unit"
+expect = false
+fields = { category = "systemd_user", kind = "added", path = "/usr/lib/systemd/user/pipewire.service" }
+
+[[test]]
+name = "removed unit"
+expect = false
+fields = { category = "systemd_user", kind = "removed", path = "/home/u/.config/systemd/user/x.service" }

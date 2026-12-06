@@ -44,12 +44,12 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 
 | ID | Requirement | Phase |
 |---|---|---|
-| FR-DET-1 | Evaluate deterministic, declarative rules against events and inventory. | 4 |
-| FR-DET-2 | Correlate related events (e.g. download → execute → persist). | 4 |
-| FR-DET-3 | Compare against the baseline to flag new or changed items. | 4 |
-| FR-DET-4 | Produce an explainable risk score listing contributing factors. | 4 |
-| FR-ALR-1 | Every alert names the rule, the evidence events and the reason. | 4 |
-| FR-ALR-2 | Alerts are viewable in the CLI (`atala alerts`, `atala alerts show <id>`). | 5 |
+| FR-DET-1 | Evaluate deterministic, declarative rules against events and inventory. | 4 — **[Implemented]** (TOML rules in `rules/`; events, changes, baseline facts; on demand and after `reconcile`) |
+| FR-DET-2 | Correlate related events (e.g. download → execute → persist). | 4 — **[Implemented]** (pairs of signals in a time window, optional order and field join; no file-write events, so a download cannot be linked to its exec) |
+| FR-DET-3 | Compare against the baseline to flag new or changed items. | 4 — **[Implemented]** (newest snapshot vs. baseline snapshot; persistence vs. the adopted reference state) |
+| FR-DET-4 | Produce an explainable risk score listing contributing factors. | 4 — **[Implemented]** (base, package activity, allowlist, correlation bonus; every term stored with its reason) |
+| FR-ALR-1 | Every alert names the rule, the evidence events and the reason. | 4 — **[Implemented]** (rule text, evidence references, score terms, benign causes) |
+| FR-ALR-2 | Alerts are viewable in the CLI (`atala alerts`, `atala alerts show <id>`). | 5 — **[Implemented]** early, in Phase 4 |
 | FR-ALR-3 | Optional desktop notifications via D-Bus, disabled by default. | 5 |
 
 ### CLI
@@ -59,7 +59,7 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 | FR-CLI-1 | `atala version` and `atala status`. | 0 — **[Implemented]** |
 | FR-CLI-2 | `atala health`, `inventory`, `config validate`. | 1 — **[Implemented]** |
 | FR-CLI-3 | `atala events` (+ `collect`, `sessions`). | 2 — **[Implemented]** |
-| FR-CLI-4 | `atala alerts`, `alerts show <id>`, `rules list`. | 4 |
+| FR-CLI-4 | `atala alerts`, `alerts show <id>`, `rules list`. | 4 — **[Implemented]** (plus `detect`, `rules show`, `rules test`) |
 | FR-CLI-5 | `atala diagnostics`. | 5 |
 | FR-CLI-6 | No CLI command may imply or perform remediation. | all — **[Implemented]** (unit test) |
 
@@ -74,7 +74,7 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 | NFR-SEC-5 | No network-facing API. | Policy |
 | NFR-PRV-1 | Default configuration excludes command-line arguments, environment variables, process memory and file contents. | [Implemented] for inventory and events (exec events carry only the executable path); enabling them is rejected by config validation (tested) |
 | NFR-PRV-2 | No telemetry, no automatic upload. | Policy |
-| NFR-PRV-3 | Data retention is bounded and configurable. | [Implemented] for snapshots (`snapshots_keep`) and events (`events_days`), both under `max_database_mb` |
+| NFR-PRV-3 | Data retention is bounded and configurable. | [Implemented] for snapshots (`snapshots_keep`), events (`events_days`), changes (`changes_days`) and alerts (`alerts_days`; signals 7 days), under `max_database_mb` |
 | NFR-PERF-1 | Idle CPU below 1% of one core (target). | [Unvalidated] |
 | NFR-PERF-2 | Idle memory 50–100 MB total (target). | [Unvalidated] |
 | NFR-PERF-3 | Installation footprint below 500 MB (target). | [Unvalidated] |

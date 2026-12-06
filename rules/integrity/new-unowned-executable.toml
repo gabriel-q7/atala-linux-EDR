@@ -1,0 +1,34 @@
+id = "integrity.new-unowned-executable"
+title = "New executable that no package owns"
+category = "integrity"
+description = "An executable that no package owns appeared in a checked directory."
+rationale = """
+Tools and backdoors copied into /usr/bin or /usr/local/bin are not owned by
+any package. Most such files are installed on purpose, so this is low
+severity on its own; it matters more together with other signals."""
+false_positives = [
+  "Software installed by hand, by 'make install' or by vendor installers into /usr/local",
+  "Binaries placed by language package managers configured to use /usr/local",
+]
+attack = ["T1036.005"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["executables"] },
+  { field = "kind", in = ["added"] },
+  { field = "verdict", in = ["unowned"] },
+]
+
+[score]
+base = 30
+
+[[test]]
+name = "new unowned binary"
+expect = true
+fields = { category = "executables", kind = "added", path = "/usr/local/bin/x", verdict = "unowned" }
+
+[[test]]
+name = "new packaged binary"
+expect = false
+fields = { category = "executables", kind = "added", path = "/usr/bin/x", verdict = "verified" }

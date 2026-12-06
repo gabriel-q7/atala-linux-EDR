@@ -1,0 +1,45 @@
+id = "filesystem.setid-executable"
+title = "Set-user-ID or set-group-ID executable appeared"
+category = "filesystem"
+description = "An executable in a checked directory gained the setuid or setgid bit, or a new setuid/setgid executable appeared."
+rationale = """
+A setuid-root binary runs as root for any user. Planting one, or adding the
+bit to a shell or interpreter, is a classic way to keep root access."""
+false_positives = ["Packages that install setuid helpers (reduced when the package database changed)"]
+attack = ["T1548.001"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["executables"] },
+  { field = "kind", in = ["added", "modified"] },
+  { field = "setid", in = ["true"] },
+]
+# A new file, or a mode change that added the bit (setid_before is only
+# present when the mode changed). Content updates of existing set-id files
+# such as sudo are left to the integrity rules.
+any = [ { field = "kind", in = ["added"] }, { field = "setid_before", in = ["false"] } ]
+
+[score]
+base = 60
+package_activity = -40
+
+[[test]]
+name = "new setuid file"
+expect = true
+fields = { category = "executables", kind = "added", path = "/usr/local/bin/x", mode = "4755", setid = "true" }
+
+[[test]]
+name = "setuid bit added to an existing file"
+expect = true
+fields = { category = "executables", kind = "modified", path = "/usr/bin/find", mode = "4755", mode_before = "0755", setid = "true", setid_before = "false" }
+
+[[test]]
+name = "upgrade of an existing setuid file"
+expect = false
+fields = { category = "executables", kind = "modified", path = "/usr/bin/sudo", mode = "4755", setid = "true", changed = "digest" }
+
+[[test]]
+name = "plain executable"
+expect = false
+fields = { category = "executables", kind = "added", path = "/usr/local/bin/x", mode = "0755", setid = "false" }

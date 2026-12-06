@@ -25,7 +25,7 @@
 
 | Actor | Capability | Atala's stance |
 |---|---|---|
-| Malicious process running as the desktop user | Runs code, writes user files, adds user persistence | Primary detection target [Planned] |
+| Malicious process running as the desktop user | Runs code, writes user files, adds user persistence | Primary detection target: rules for temporary/hidden-directory execution, user persistence and shell startup files [Implemented, Phase 4]. Alerts are raised when `atala detect` or `atala reconcile` runs, not in real time |
 | Malicious process that obtained root | Full control | May detect the escalation or later persistence; cannot be trusted afterwards |
 | Other local unprivileged user | Reads world-readable files, connects to sockets | Must not read Atala data or talk to the sensor |
 | Crafted data in events (file names, process names) | Control characters, very long strings, fake paths | Treated as untrusted data: length-limited, escaped on display, never executed |
@@ -160,7 +160,15 @@ Decided in [ADR 0003](../adr/0003-local-ipc.md):
 - No event field is ever passed to a shell, `exec`, a format string or a
   template engine that can execute code.
 - Rule files are data; the rule language has no code execution, file access
-  or network access.
+  or network access [Implemented]. Rules are embedded in the binary at build
+  time. Unknown keys and fields are rejected, globs are bounded (1 KiB) and
+  matched in linear time, and condition lists are capped.
+- Detection evidence copies stored fields verbatim (paths, task names). It
+  is escaped on display like every other untrusted string.
+- The allowlist (`[[detection.allow]]`) lives in the user's own
+  configuration. Anyone who can edit that file can silence alerts, the same
+  as anyone who can edit Atala's database. Every suppression is counted per
+  run and named in the score explanation.
 
 ## 4.8 Automation safety [Implemented]
 

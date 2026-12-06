@@ -1,0 +1,33 @@
+id = "persistence.autostart"
+title = "Desktop autostart entry created or changed"
+category = "persistence"
+description = "An XDG autostart entry (.desktop file) appeared or changed."
+rationale = """
+Autostart entries run a program at every graphical login. Entries in the
+home need no root and are used by user-level malware."""
+false_positives = [
+  "Enabling 'start at login' in an application's settings",
+  "Packages that install entries in /etc/xdg/autostart (reduced when the package database changed)",
+]
+attack = ["T1547.013"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["autostart"] },
+  { field = "kind", in = ["added", "modified"] },
+]
+
+[score]
+base = 50
+package_activity = -35
+
+[[test]]
+name = "new entry in the home"
+expect = true
+fields = { category = "autostart", kind = "added", path = "/home/u/.config/autostart/update.desktop" }
+
+[[test]]
+name = "removed entry"
+expect = false
+fields = { category = "autostart", kind = "removed", path = "/home/u/.config/autostart/update.desktop" }

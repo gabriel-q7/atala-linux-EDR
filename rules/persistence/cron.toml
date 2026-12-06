@@ -1,0 +1,33 @@
+id = "persistence.cron"
+title = "Scheduled job created or changed"
+category = "persistence"
+description = "A cron table, cron directory entry or at job appeared or changed."
+rationale = """
+Scheduled jobs run commands repeatedly without user interaction and are a
+long-standing persistence technique."""
+false_positives = [
+  "Adding your own cron jobs (crontab -e)",
+  "Packages that install files in /etc/cron.* (reduced when the package database changed)",
+]
+attack = ["T1053.003", "T1053.002"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["cron"] },
+  { field = "kind", in = ["added", "modified"] },
+]
+
+[score]
+base = 45
+package_activity = -30
+
+[[test]]
+name = "new file in /etc/cron.d"
+expect = true
+fields = { category = "cron", kind = "added", path = "/etc/cron.d/job" }
+
+[[test]]
+name = "removed cron file"
+expect = false
+fields = { category = "cron", kind = "removed", path = "/etc/cron.d/job" }

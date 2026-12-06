@@ -1,0 +1,39 @@
+id = "network.listen-from-user-location"
+title = "Program outside system directories listening on the network"
+category = "network"
+description = "A program executed from a home or temporary directory started listening on a non-loopback address."
+rationale = """
+Bind shells and backdoors listen for incoming connections. Programs
+installed by the package manager live in /usr; a listener running from a
+home or temporary directory deserves a look."""
+false_positives = [
+  "Development servers started from a project directory and bound to all interfaces",
+  "Games, sync tools or media servers installed in the home",
+]
+attack = ["T1571"]
+
+[match]
+source = "event"
+all = [
+  { field = "kind", in = ["net_listen"] },
+  { field = "path", glob = ["/home/**", "/root/**", "/tmp/**", "/var/tmp/**", "/dev/shm/**"] },
+]
+none = [ { field = "local_scope", in = ["loopback"] } ]
+
+[score]
+base = 40
+
+[[test]]
+name = "binary in /tmp listens on all interfaces"
+expect = true
+fields = { kind = "net_listen", path = "/tmp/x", local_scope = "unspecified", local_port = "4444" }
+
+[[test]]
+name = "sshd listens"
+expect = false
+fields = { kind = "net_listen", path = "/usr/bin/sshd", local_scope = "unspecified" }
+
+[[test]]
+name = "dev server on loopback"
+expect = false
+fields = { kind = "net_listen", path = "/home/u/proj/server", local_scope = "loopback" }

@@ -84,13 +84,32 @@ on one Manjaro host (pacman, 3,824 executables). Still open: dpkg on a real
 system, the persistence atomics from ADR 0007 in a VM, and reconcile cost
 on other hosts.
 
-## Phase 4 — Detection engine [Planned]
+## Phase 4 — Detection engine [Implemented]
 
-- Deterministic detection rules and rule format.
-- Event correlation.
-- Baseline comparisons.
-- Explainable risk scoring.
-- Alert generation.
+See [ADR 0009](../adr/0009-detection-engine.md) and
+[07-detection-strategy.md](07-detection-strategy.md).
+
+- Declarative TOML rule format with load-time validation (unknown keys and
+  fields rejected); 28 built-in rules in [rules/](../rules/README.md), each
+  with fixtures that must and must not match.
+- Facts from runtime events (with process lineage and integrity verdicts),
+  persistence and integrity changes, and the newest inventory snapshot
+  compared with the baseline.
+- Correlation of two signals within a time window, optionally ordered and
+  joined on fields (3 correlation rules).
+- Explainable score: base, package activity, allowlist, correlation bonus;
+  severity bands from the score.
+- Deduplicated alerts with evidence references; `atala detect`,
+  `atala alerts [show ID]`, `atala rules [list|show ID|test]`; detection
+  after every `atala reconcile`.
+- Storage schema v4 (cursors, runs, signals, alerts, package activity per
+  reconciliation).
+
+Validated: rule fixtures, unit tests on a real database (incremental runs,
+deduplication, lineage across runs, concurrent-run refusal, v3 → v4
+migration), and an end-to-end CLI test with a throwaway home. Still open:
+the curated atomics in a VM (`expect_phase4`), false-positive rates over
+days of normal use, and `atala detect` cost with a week of events.
 
 ## Phase 5 — CLI and notifications [Planned]
 
@@ -122,14 +141,15 @@ on other hosts.
 | Command | Phase | Status |
 |---|---|---|
 | `atala version` | 0 | [Implemented] |
-| `atala status` | 0 | [Implemented] (reports inactive monitoring) |
+| `atala status` | 0 | [Implemented] (reports monitoring, persistence and detection state) |
 | `atala health` | 1 | [Implemented] |
 | `atala inventory` (+ `snapshot`, `snapshots`) | 1 | [Implemented] |
 | `atala config validate` | 1 | [Implemented] |
 | `atala events` (+ `collect`, `sessions`) | 2 | [Implemented] |
 | `atala reconcile` (+ `--watch`), `atala changes`, `atala integrity` | 3 | [Implemented] |
-| `atala alerts`, `atala alerts show <id>` | 4 | [Planned] |
-| `atala rules list` | 4 | [Planned] |
+| `atala detect` | 4 | [Implemented] |
+| `atala alerts [--severity S] [--limit N]`, `atala alerts show <id>` | 4 | [Implemented] |
+| `atala rules [list]`, `rules show <id>`, `rules test` | 4 | [Implemented] |
 | `atala diagnostics` | 5 | [Planned] |
 
 No command will kill, block, quarantine, delete or otherwise remediate. The

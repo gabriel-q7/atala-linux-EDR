@@ -1,0 +1,31 @@
+id = "baseline.uid0-account"
+title = "Additional account with UID 0"
+category = "baseline"
+description = "An account other than root has UID 0 in the latest inventory snapshot and did not in the baseline."
+rationale = """
+Any account with UID 0 is root. A second one is a well-known backdoor that
+survives a root password change."""
+false_positives = ["Deliberately created alias accounts for root (rare and discouraged)"]
+attack = ["T1136.001", "T1078.003"]
+
+[match]
+source = "baseline"
+all = [
+  { field = "inventory", in = ["users"] },
+  { field = "kind", in = ["added", "changed"] },
+  { field = "uid", in = ["0"] },
+]
+none = [ { field = "name", in = ["root"] } ]
+
+[score]
+base = 85
+
+[[test]]
+name = "toor added with uid 0"
+expect = true
+fields = { inventory = "users", kind = "added", key = "user:toor", name = "toor", uid = "0" }
+
+[[test]]
+name = "root itself"
+expect = false
+fields = { inventory = "users", kind = "changed", key = "user:root", name = "root", uid = "0", changed = "shell" }

@@ -1,0 +1,39 @@
+id = "persistence.system-systemd-unit"
+title = "System systemd unit created or changed"
+category = "persistence"
+description = "A system-wide systemd unit, enablement link, drop-in or generator appeared or changed."
+rationale = """
+System units run as root at boot. Adding or editing one is a strong
+persistence mechanism once an attacker has root."""
+false_positives = [
+  "Installing or upgrading packages that ship units (reduced when the package database changed)",
+  "Enabling or disabling services, or editing units with systemctl edit",
+]
+attack = ["T1543.002"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["systemd_system", "systemd_user"] },
+  { field = "kind", in = ["added", "modified"] },
+]
+none = [ { field = "path", glob = ["/home/**", "/root/**", "~/**"] } ]
+
+[score]
+base = 45
+package_activity = -35
+
+[[test]]
+name = "new unit in /etc"
+expect = true
+fields = { category = "systemd_system", kind = "added", path = "/etc/systemd/system/backdoor.service" }
+
+[[test]]
+name = "system-wide user unit"
+expect = true
+fields = { category = "systemd_user", kind = "modified", path = "/etc/systemd/user/x.service" }
+
+[[test]]
+name = "unit in a home belongs to the user rule"
+expect = false
+fields = { category = "systemd_user", kind = "added", path = "/home/u/.config/systemd/user/x.service" }

@@ -1,0 +1,41 @@
+id = "network.connect-from-temp"
+title = "Outbound connection from a program in a temporary directory"
+category = "network"
+description = "A program executed from /tmp, /var/tmp or /dev/shm opened a TCP connection to a non-loopback address."
+rationale = """
+Payloads staged in temporary directories usually contact a command-and-control
+server or download a second stage."""
+false_positives = [
+  "Test suites run from /tmp that talk to local network services",
+  "Installers unpacked in /tmp that download their components",
+]
+attack = ["T1071", "T1105"]
+
+[match]
+source = "event"
+all = [
+  { field = "kind", in = ["net_connect"] },
+  { field = "path", glob = ["/tmp/**", "/var/tmp/**", "/dev/shm/**"] },
+]
+none = [
+  { field = "remote_scope", in = ["loopback"] },
+  { field = "path", glob = ["/tmp/.mount_*/**"] },
+]
+
+[score]
+base = 55
+
+[[test]]
+name = "dropper connects out"
+expect = true
+fields = { kind = "net_connect", path = "/dev/shm/x", remote_scope = "public", remote_port = "443" }
+
+[[test]]
+name = "loopback test server"
+expect = false
+fields = { kind = "net_connect", path = "/tmp/test-bin", remote_scope = "loopback" }
+
+[[test]]
+name = "process path unknown"
+expect = false
+fields = { kind = "net_connect", comm = "x", remote_scope = "public" }

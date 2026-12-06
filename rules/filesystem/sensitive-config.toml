@@ -1,0 +1,42 @@
+id = "filesystem.sensitive-config"
+title = "Security-sensitive configuration changed"
+category = "filesystem"
+description = "A watched security-sensitive file changed: accounts, sudo or doas rules, PAM, loader, name service, polkit, kernel module or udev configuration, or a path from inventory.sensitive_paths."
+rationale = """
+These files control who can log in, who can become root, which libraries
+and modules are loaded and how names resolve. Unexpected edits can grant
+access or weaken authentication."""
+false_positives = [
+  "Adding users, changing passwords or group membership (passwd, shadow, group)",
+  "Package upgrades that update files in /etc (reduced when the package database changed)",
+  "Editing /etc/hosts or sudoers yourself",
+]
+attack = ["T1556.003", "T1548.003", "T1136.001"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["sensitive_config"] },
+  { field = "kind", in = ["added", "modified", "removed"] },
+]
+# These have their own rules.
+none = [ { field = "path", glob = ["/etc/ld.so.preload", "/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d/*"] } ]
+
+[score]
+base = 40
+package_activity = -30
+
+[[test]]
+name = "sudoers.d file added"
+expect = true
+fields = { category = "sensitive_config", kind = "added", path = "/etc/sudoers.d/90-x" }
+
+[[test]]
+name = "PAM module config changed"
+expect = true
+fields = { category = "sensitive_config", kind = "modified", path = "/etc/pam.d/system-auth" }
+
+[[test]]
+name = "ld.so.preload is another rule"
+expect = false
+fields = { category = "sensitive_config", kind = "added", path = "/etc/ld.so.preload" }

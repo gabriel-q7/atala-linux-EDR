@@ -1,0 +1,35 @@
+id = "correlation.document-shell-then-network"
+title = "Shell from a document application, then a network connection by that shell"
+category = "correlation"
+kind = "correlation"
+description = "A shell started by a browser, office suite or document viewer, and the same process later opened an outbound connection."
+rationale = """
+A malicious document or exploit that spawns a shell which then connects out
+is the typical start of a reverse shell."""
+false_positives = ["Helper scripts of document applications that download updates with bash /dev/tcp"]
+attack = ["T1204.002", "T1059.004"]
+
+[sequence]
+steps = ["process.shell-from-document-app", "network.*"]
+within_s = 600
+ordered = true
+join = ["session", "pid"]
+
+[score]
+bonus = 30
+
+[[test]]
+name = "same shell connects out"
+expect = true
+signals = [
+  { rule = "process.shell-from-document-app", time = 100, fields = { session = "1", pid = "42" } },
+  { rule = "network.shell-outbound", time = 110, fields = { session = "1", pid = "42" } },
+]
+
+[[test]]
+name = "another process connects"
+expect = false
+signals = [
+  { rule = "process.shell-from-document-app", time = 100, fields = { session = "1", pid = "42" } },
+  { rule = "network.shell-outbound", time = 110, fields = { session = "1", pid = "43" } },
+]

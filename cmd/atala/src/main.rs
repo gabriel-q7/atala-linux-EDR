@@ -8,6 +8,7 @@
 
 mod cli;
 mod commands;
+mod detect_cmds;
 mod output;
 mod watch_cmds;
 

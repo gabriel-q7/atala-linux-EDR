@@ -122,6 +122,8 @@ to Rust crates and modules is described in
                                   ├─ watch        persistence catalogue scan, reconcile
                                   ├─ integrity    executables vs. pacman/dpkg records
                                   ├─ watch_store  scans, latest state, changes, digest cache
+                                  ├─ detect       facts, TOML rules (rules/), scores, correlation
+                                  ├─ detect_store cursors, runs, signals, alerts
                                   ├─ storage      SQLite (~/.local/state/atala/atala.db)
                                   └─ health       capability checks
           atala-protocol (internal/protocol): event schema, framing, peer creds,
@@ -132,6 +134,11 @@ to Rust crates and modules is described in
   demand; `atala reconcile --watch` repeats it in the foreground. Runtime events are recorded while
   `atala events collect` (user) and `atala-sensor run` (root, then
   `nobody`) both run (ADR 0006). There is still no `atalad`.
+- Detection (`atala detect`, ADR 0009) evaluates stored events, changes
+  and the newest snapshot against the baseline since its last run, and
+  runs after every `atala reconcile`. It reads from storage only, so
+  slow rules cannot stall collection. Rules are data embedded in the
+  binary.
 - `atala-core` holds all logic; `cmd/atala` parses arguments and renders
   output (escaping untrusted strings). The sensor links only
   `atala-protocol`, never storage.
@@ -146,4 +153,7 @@ to Rust crates and modules is described in
 - Whether JSON frames on the sensor socket are fast enough (ADR 0006).
 - Whether file-change events (fanotify or eBPF) are added to the periodic
   reconciliation of Phase 3 (ADR 0008), given privilege and portability
-  costs.
+  costs. They would also let rules link a downloaded file to its exec.
+- Whether detection should move into the collector for near-real-time
+  alerts on events (ADR 0009 keeps it on demand).
+- Whether user rule files are supported, and from which trusted location.

@@ -53,7 +53,8 @@ window. It is `false` in [configs/atala.example.toml](../configs/atala.example.t
 | `authorized_keys`: key type, OpenSSH SHA-256 fingerprint, whether options precede the key. No comments (often `user@host`), no option text | SSH key persistence detection | 3 **[Implemented]** |
 | Executables in `integrity.paths`: path, owning package, verdict, metadata, SHA-256 (MD5 on dpkg systems) | Integrity checks | 3 **[Implemented]** |
 | Recorded changes: category, path, kind, before/after values of the fields above | Change history | 3 **[Implemented]** |
-| Alerts with their evidence references | Explainability | 4 |
+| Alerts: rule id and text, subject (a path or inventory key), first/last seen, count, score terms, and up to 20 evidence items. Evidence copies the fields of the stored event, change or snapshot record listed above (paths, `comm`, IDs, addresses, ports, digests, verdicts) and nothing beyond them | Explainability | 4 **[Implemented]** |
+| Detection signals (rule matches kept for correlation) and per-run counters | Correlation, showing what ran | 4 **[Implemented]** |
 
 ## 9.4 Retention
 
@@ -64,7 +65,8 @@ window. It is `false` in [configs/atala.example.toml](../configs/atala.example.t
 | Baseline | until replaced (`atala inventory snapshot --baseline`) or deleted by the user **[Implemented]** |
 | Runtime events | 7 days (`retention.events_days`), pruned when the collector starts and every 10 minutes; counted against `max_database_mb`, above which new events are counted as dropped, not stored **[Implemented]** |
 | Persistence and integrity changes | 90 days (`retention.changes_days`), pruned after each reconciliation; only the latest observed state is kept, not one copy per scan **[Implemented]** |
-| Alerts | 90 days [Planned] |
+| Alerts | 90 days after their last match (`retention.alerts_days`), pruned after each detection run **[Implemented]** |
+| Detection signals | 7 days (the longest correlation window), pruned after each detection run **[Implemented]** |
 | Diagnostics/evidence produced by automation | until deleted by the user (`results/`, git-ignored) |
 
 Storage: each user's own database at

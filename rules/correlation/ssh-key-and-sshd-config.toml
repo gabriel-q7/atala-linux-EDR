@@ -1,0 +1,33 @@
+id = "correlation.ssh-key-and-sshd-config"
+title = "SSH key added and SSH server configuration changed"
+category = "correlation"
+kind = "correlation"
+description = "A key was added to authorized_keys and the SSH server configuration changed within a day."
+rationale = """
+Adding a key and loosening sshd settings (root login, password login,
+another port or keys file) together prepares remote access."""
+false_positives = ["Setting up SSH access to this machine yourself"]
+attack = ["T1098.004"]
+
+[sequence]
+steps = ["persistence.ssh-authorized-keys", "filesystem.sshd-config"]
+within_s = 86400
+
+[score]
+bonus = 20
+
+[[test]]
+name = "both within a day"
+expect = true
+signals = [
+  { rule = "persistence.ssh-authorized-keys", time = 1000, fields = { path = "/root/.ssh/authorized_keys" } },
+  { rule = "filesystem.sshd-config", time = 1000, fields = { path = "/etc/ssh/sshd_config" } },
+]
+
+[[test]]
+name = "unrelated rules"
+expect = false
+signals = [
+  { rule = "persistence.ssh-authorized-keys", time = 1000, fields = { path = "/root/.ssh/authorized_keys" } },
+  { rule = "persistence.cron", time = 1000, fields = { path = "/etc/crontab" } },
+]

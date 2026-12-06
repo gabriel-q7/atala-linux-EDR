@@ -184,9 +184,18 @@ impl Store {
             scan.entries.clone(),
         );
         let coverage = watch::coverage(&scan.targets, &scan.entries);
+        // Package activity: the package database changed after the previous
+        // reconciliation started.
+        let prev_start: Option<i64> =
+            tx.query_row("SELECT MAX(started_at) FROM watch_scans", [], |r| r.get(0))?;
+        let package_activity = match (prev_start, scan.package_db_mtime) {
+            (Some(p), Some(m)) => Some(m as i64 >= p),
+            _ => None,
+        };
         tx.execute(
             "INSERT INTO watch_scans (started_at, finished_at, atala_version, is_initial, entries, \
-             changes, coverage, integrity, notes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             changes, coverage, integrity, notes, package_activity) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 scan.started_at as i64,
                 scan.finished_at as i64,
@@ -197,6 +206,7 @@ impl Store {
                 json(&coverage)?,
                 scan.integrity.as_ref().map(json).transpose()?,
                 json(&scan.notes)?,
+                package_activity,
             ],
         )?;
         let id = tx.last_insert_rowid();

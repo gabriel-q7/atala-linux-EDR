@@ -24,6 +24,41 @@ struct ReconcileJson<'a> {
     changes: &'a [Change],
     pruned_changes: usize,
     database: String,
+    /// Detection run that followed (detection.after_reconcile).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detection: Option<serde_json::Value>,
+}
+
+enum Detected {
+    Skipped,
+    Ran(
+        Box<atala_core::detect::run::Outcome>,
+        Vec<atala_core::detect_store::AlertSummary>,
+    ),
+    Failed(String),
+}
+
+/// Detection after a reconciliation, when configured.
+fn detect_after(paths: &HostPaths, cfg: &LoadedConfig, store: &mut Store) -> Detected {
+    let d = &cfg.config.detection;
+    if !d.enabled || !d.after_reconcile {
+        return Detected::Skipped;
+    }
+    match crate::detect_cmds::run_detection(paths, cfg, store) {
+        Ok((o, t)) => Detected::Ran(Box::new(o), t),
+        Err(e) => Detected::Failed(e),
+    }
+}
+
+fn render_detected(d: &Detected) -> String {
+    match d {
+        Detected::Skipped => String::new(),
+        Detected::Ran(o, t) => format!("\n{}", crate::detect_cmds::render_run(o, t)),
+        Detected::Failed(e) => format!(
+            "\nDetection failed (the reconciliation was stored): {}\n",
+            sanitize(e)
+        ),
+    }
 }
 
 /// One reconciliation: scan, compare, store, prune.
@@ -181,13 +216,24 @@ pub fn reconcile_cmd(
     };
     if !watch_mode {
         return match reconcile_once(paths, cfg, &mut store, full) {
-            Ok((info, changes, pruned)) if inv.json => to_json(&ReconcileJson {
-                scan: &info,
-                changes: &changes,
-                pruned_changes: pruned,
-                database: store.path().display().to_string(),
-            }),
-            Ok((info, changes, pruned)) => Outcome::ok(render(&info, &changes, pruned, cfg)),
+            Ok((info, changes, pruned)) => {
+                let detected = detect_after(paths, cfg, &mut store);
+                if inv.json {
+                    to_json(&ReconcileJson {
+                        scan: &info,
+                        changes: &changes,
+                        pruned_changes: pruned,
+                        database: store.path().display().to_string(),
+                        detection: match &detected {
+                            Detected::Ran(o, t) => Some(crate::detect_cmds::detect_json(o, t)),
+                            Detected::Failed(e) => Some(serde_json::json!({ "error": e })),
+                            Detected::Skipped => None,
+                        },
+                    })
+                } else {
+                    Outcome::ok(render(&info, &changes, pruned, cfg) + &render_detected(&detected))
+                }
+            }
             Err(e) => Outcome::fail(exit::FAILURE, e),
         };
     }
@@ -213,8 +259,10 @@ pub fn reconcile_cmd(
             Ok((info, changes, pruned)) => {
                 runs += 1;
                 total += changes.len() as u64;
+                let detected = detect_after(paths, cfg, &mut store);
                 let mut out = std::io::stdout().lock();
                 let _ = out.write_all(render(&info, &changes, pruned, cfg).as_bytes());
+                let _ = out.write_all(render_detected(&detected).as_bytes());
                 let _ = out.write_all(b"\n");
                 let _ = out.flush();
             }

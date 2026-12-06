@@ -1,0 +1,30 @@
+id = "filesystem.ld-preload"
+title = "/etc/ld.so.preload created or changed"
+category = "filesystem"
+description = "/etc/ld.so.preload appeared or changed."
+rationale = """
+Libraries listed in /etc/ld.so.preload are loaded into every dynamically
+linked program. Userland rootkits use it to hide files and processes. The
+file normally does not exist."""
+false_positives = ["Memory debugging or allocator libraries configured system-wide on purpose"]
+attack = ["T1574.006"]
+
+[match]
+source = "change"
+all = [
+  { field = "path", in = ["/etc/ld.so.preload"] },
+  { field = "kind", in = ["added", "modified"] },
+]
+
+[score]
+base = 80
+
+[[test]]
+name = "preload file created"
+expect = true
+fields = { category = "sensitive_config", kind = "added", path = "/etc/ld.so.preload" }
+
+[[test]]
+name = "ld.so.conf change is another rule"
+expect = false
+fields = { category = "sensitive_config", kind = "modified", path = "/etc/ld.so.conf" }

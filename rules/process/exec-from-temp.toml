@@ -1,0 +1,43 @@
+id = "process.exec-from-temp"
+title = "Program executed from a temporary directory"
+category = "process"
+description = "A program was executed from /tmp, /var/tmp or /dev/shm."
+rationale = """
+Droppers and exploit payloads are often written to world-writable temporary
+directories and run from there, because every user can write to them and
+they are rarely inspected."""
+false_positives = [
+  "Build systems and test runners that compile and run binaries in /tmp",
+  "Installers and self-extracting archives that unpack to /tmp",
+]
+attack = ["T1204.002", "T1059"]
+
+[match]
+source = "event"
+all = [ { field = "kind", in = ["process_exec"] } ]
+any = [ { field = "path", glob = ["/tmp/**", "/var/tmp/**", "/dev/shm/**"] } ]
+# AppImages run from their own FUSE mount under /tmp.
+none = [ { field = "path", glob = ["/tmp/.mount_*/**"] } ]
+
+[score]
+base = 45
+
+[[test]]
+name = "binary dropped in /tmp is executed"
+expect = true
+fields = { kind = "process_exec", path = "/tmp/.x/payload" }
+
+[[test]]
+name = "binary in /dev/shm is executed"
+expect = true
+fields = { kind = "process_exec", path = "/dev/shm/a" }
+
+[[test]]
+name = "AppImage mount is not reported"
+expect = false
+fields = { kind = "process_exec", path = "/tmp/.mount_FooAb12/AppRun" }
+
+[[test]]
+name = "system binary is not reported"
+expect = false
+fields = { kind = "process_exec", path = "/usr/bin/ls" }

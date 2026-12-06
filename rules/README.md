@@ -1,25 +1,105 @@
 # rules/
 
-Detection rules. **[Planned] for Phase 4; no rules exist yet.**
+Detection rules. **[Implemented]** in Phase 4 ([ADR 0009](../adr/0009-detection-engine.md)).
 
-Rules will be grouped by category in subdirectories created with the first
-rule of each kind:
+Each file holds one rule. Files are embedded in the `atala` binary at build
+time; a unit test fails if a file here is missing from
+[builtin.rs](../internal/src/detect/builtin.rs), or if its id does not match
+its path (`process/exec-from-temp.toml` → `process.exec-from-temp`).
 
-| Directory | Examples of future rules |
+List the rules with `atala rules`, inspect one with
+`atala rules show ID`, and run every rule's fixtures with `atala rules test`.
+
+| Directory | Rules |
 |---|---|
-| `process/` | Execution from `/tmp` or `/dev/shm`; office or browser process spawning a shell |
-| `persistence/` | New user systemd unit; new XDG autostart entry; `authorized_keys` change |
-| `filesystem/` | Change to a security-sensitive configuration file; new SUID binary |
-| `network/` | New listening socket; first outbound connection from a process |
+| `process/` | Execution from `/tmp`, `/var/tmp`, `/dev/shm`; from hidden directories in a home; shell started by a browser, office suite or document viewer |
+| `network/` | Outbound connection from a program in a temporary directory; a shell opening a connection; a listener running from a home or temporary directory |
+| `persistence/` | User and system systemd units, XDG autostart, shell startup files, cron and at, SSH keys added, SSH rc scripts |
+| `filesystem/` | `/etc/ld.so.preload`, sshd configuration, other security-sensitive configuration, new setuid/setgid executables |
+| `integrity/` | Executable that differs from the package database; new unowned executable; a modified executable being run |
+| `baseline/` | Account, UID 0 account, listening socket or enabled service not in the baseline snapshot |
+| `monitoring/` | A watched location became unreadable |
+| `correlation/` | Temporary/hidden exec then persistence; SSH key plus sshd change; document-app shell then network |
+
+## Rule format
+
+```toml
+id = "persistence.autostart"          # <category>.<name>, matches the path
+title = "Desktop autostart entry created or changed"
+category = "persistence"              # process | network | persistence | filesystem |
+                                      # integrity | baseline | monitoring | correlation
+description = "What was observed."
+rationale = "Why it matters."
+false_positives = ["What is normal"]  # at least one; shown with every alert
+attack = ["T1547.013"]                # optional MITRE ATT&CK ids
+
+[match]
+source = "change"                     # event | change | baseline
+all  = [ { field = "category", in = ["autostart"] },
+         { field = "kind", in = ["added", "modified"] } ]
+any  = [ ... ]                        # at least one must hold (if present)
+none = [ { field = "path", glob = ["/tmp/**"] } ]
+
+[score]
+base = 50                             # 1-100
+package_activity = -35                # optional, change rules only, -100..0
+
+[[test]]
+name = "new entry"
+expect = true
+fields = { category = "autostart", kind = "added", path = "/home/u/.config/autostart/x.desktop" }
+```
+
+A condition has a `field` and exactly one operator:
+
+- `in`: the value equals one of the strings.
+- `glob`: the value matches one pattern. `*` stays within one path
+  component, `**` crosses components, `?` is one character, and a leading
+  `~/` is the invoking user's home.
+- `present`: the field exists (`true`) or not (`false`).
+
+A missing field fails `in` and `glob`.
+
+Correlation rules use `kind = "correlation"`, `category = "correlation"`, a
+`[sequence]` table (`steps` with two rule ids or prefixes ending in `*`,
+`within_s`, optional `ordered` and `join`), and `score.bonus`. Their tests
+give two `signals`.
+
+### Fields
+
+Fields are strings. Unknown field names are rejected when a rule is loaded.
+
+- **Every source:** `source`, `subject`.
+- **`event`:** `kind` (`process_exec`, `process_exit`, `net_connect`,
+  `net_listen`), `session`, `pid`, `ppid`, `uid`, `gid`, `comm`, `path`,
+  `name`, `dir`, `path_truncated`, `parent_path`, `parent_name`,
+  `integrity`, `package`, `local_addr`, `local_port`, `remote_addr`,
+  `remote_port`, `local_scope`, `remote_scope`.
+  - Scopes are `loopback`, `private`, `link_local`, `multicast`,
+    `unspecified` or `public`.
+  - `path` for network events, and `parent_*`, are known only when the exec
+    was seen in the same sensor session.
+  - `integrity` and `package` come from the latest reconciliation.
+- **`change`:** `kind` (`added`, `removed`, `modified`, `coverage_lost`,
+  `coverage_restored`), `category`, `path`, `name`, `dir`, `changed` (field
+  names), `reason`, `type`, `link_target`, `mode`, `owner`, `owner_uid`,
+  `package`, `verdict`, `setid`, `keys_added`, `keys_removed`,
+  `package_activity`.
+  - `*_before` variants exist for changed attributes.
+- **`baseline`:** `kind` (`added`, `removed`, `changed`), `inventory`
+  (`users`, `groups`, `services`, `sockets`, `packages`, `files`), `key`,
+  `changed`, and the record's own fields (for example `name`, `uid`,
+  `shell`, `unit`, `unit_file_state`, `state`, `local_address`,
+  `local_scope`).
+
+The exact lists are in [rule.rs](../internal/src/detect/rule.rs).
 
 ## Requirements for every rule
 
-- Declarative data only (TOML, format to be fixed in Phase 4); no code
-  execution, shell commands, file reads or network access.
-- Fields: `id`, `title`, `severity`, `category`, `description`, `rationale`,
-  `false_positives`, match conditions, score contribution.
-- A benign synthetic test scenario that triggers it and one that must not.
-- Output is an alert only. Rules never trigger remediation.
-
-See [07-detection-strategy.md](../docs/07-detection-strategy.md) for the
-draft rule model and scoring approach.
+- Declarative data only. The format cannot run code or commands, read
+  files, or reach the network.
+- A rationale and at least one documented benign cause.
+- At least one fixture that must match and one that must not. The unit
+  tests and `atala rules test` run them. Fixtures are synthetic: they
+  check the rule's logic, not how well it detects real attacks.
+- The output is an alert only. Rules never trigger remediation.

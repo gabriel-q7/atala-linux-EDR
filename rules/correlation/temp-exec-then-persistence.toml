@@ -1,0 +1,37 @@
+id = "correlation.temp-exec-then-persistence"
+title = "Program from a temporary or hidden directory, then new persistence"
+category = "correlation"
+kind = "correlation"
+description = "A program ran from a temporary or hidden directory, and a persistence location changed within an hour."
+rationale = """
+Download, execute, persist is the typical sequence of an intrusion. Each
+step alone has benign explanations; together they deserve attention.
+Changes are timed by the reconciliation that found them, so the window is
+wider than the reconciliation interval."""
+false_positives = [
+  "Installers that unpack to /tmp and then register an autostart entry or service",
+]
+attack = ["T1204.002", "T1543"]
+
+[sequence]
+steps = ["process.exec-from-*", "persistence.*"]
+within_s = 3600
+
+[score]
+bonus = 25
+
+[[test]]
+name = "exec from /tmp then autostart entry"
+expect = true
+signals = [
+  { rule = "process.exec-from-temp", time = 1000, fields = { path = "/tmp/x" } },
+  { rule = "persistence.autostart", time = 2000, fields = { path = "/home/u/.config/autostart/x.desktop" } },
+]
+
+[[test]]
+name = "more than an hour apart"
+expect = false
+signals = [
+  { rule = "process.exec-from-temp", time = 1000, fields = { path = "/tmp/x" } },
+  { rule = "persistence.autostart", time = 9000, fields = { path = "/home/u/.config/autostart/x.desktop" } },
+]

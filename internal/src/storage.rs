@@ -19,7 +19,7 @@ use serde::Serialize;
 use crate::inventory::Inventory;
 
 pub const DB_FILE: &str = "atala.db";
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE snapshots (
@@ -130,6 +130,54 @@ CREATE TABLE integrity_cache (
     algorithm TEXT    NOT NULL,
     digest    TEXT    NOT NULL
 );
+";
+
+/// Phase 4: detection. `package_activity` records whether the package
+/// database changed since the previous reconciliation (NULL: unknown).
+pub(crate) const SCHEMA_V4: &str = "
+ALTER TABLE watch_scans ADD COLUMN package_activity INTEGER;
+CREATE TABLE detection_state (
+    key   TEXT PRIMARY KEY,
+    value INTEGER NOT NULL
+);
+CREATE TABLE detection_runs (
+    id             INTEGER PRIMARY KEY,
+    started_at     INTEGER NOT NULL,
+    finished_at    INTEGER NOT NULL,
+    atala_version  TEXT    NOT NULL,
+    rules          INTEGER NOT NULL,
+    facts          INTEGER NOT NULL,
+    signals        INTEGER NOT NULL,
+    suppressed     INTEGER NOT NULL,
+    alerts_new     INTEGER NOT NULL,
+    alerts_updated INTEGER NOT NULL,
+    notes          TEXT    NOT NULL
+);
+CREATE TABLE signals (
+    id      INTEGER PRIMARY KEY,
+    rule_id TEXT    NOT NULL,
+    time    INTEGER NOT NULL,
+    subject TEXT    NOT NULL,
+    score   INTEGER NOT NULL,
+    data    TEXT    NOT NULL
+);
+CREATE INDEX signals_by_time ON signals(time);
+CREATE TABLE alerts (
+    id         INTEGER PRIMARY KEY,
+    rule_id    TEXT    NOT NULL,
+    subject    TEXT    NOT NULL,
+    first_seen INTEGER NOT NULL,
+    last_seen  INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    count      INTEGER NOT NULL,
+    score      INTEGER NOT NULL,
+    severity   TEXT    NOT NULL,
+    title      TEXT    NOT NULL,
+    data       TEXT    NOT NULL
+);
+CREATE INDEX alerts_by_rule_subject ON alerts(rule_id, subject, last_seen);
+CREATE INDEX alerts_by_last_seen ON alerts(last_seen);
 ";
 
 #[derive(Debug)]
@@ -311,19 +359,25 @@ impl Store {
                 // auto_vacuum must be set before the first table is created.
                 self.conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")?;
                 self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
+                    "BEGIN; {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
                 ))?;
                 Ok(())
             }
             1 => {
                 self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V2} {SCHEMA_V3} PRAGMA user_version=3; COMMIT;"
+                    "BEGIN; {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} PRAGMA user_version=4; COMMIT;"
                 ))?;
                 Ok(())
             }
             2 => {
                 self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V3} PRAGMA user_version=3; COMMIT;"
+                    "BEGIN; {SCHEMA_V3} {SCHEMA_V4} PRAGMA user_version=4; COMMIT;"
+                ))?;
+                Ok(())
+            }
+            3 => {
+                self.conn.execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V4} PRAGMA user_version=4; COMMIT;"
                 ))?;
                 Ok(())
             }
@@ -598,6 +652,31 @@ mod tests {
         let store = Store::open(&dir).unwrap();
         assert_eq!(store.user_version().unwrap(), SCHEMA_VERSION);
         assert!(store.last_scan().unwrap().is_none());
+    }
+
+    #[test]
+    fn version_3_database_is_migrated_to_detection_schema() {
+        let tmp = TempDir::new("store-migrate3");
+        let dir = tmp.path().join("s");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let conn = Connection::open(Store::db_path(&dir)).unwrap();
+        conn.execute_batch(&format!(
+            "{SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} PRAGMA user_version = 3;"
+        ))
+        .unwrap();
+        drop(conn);
+        std::fs::set_permissions(Store::db_path(&dir), std::fs::Permissions::from_mode(0o600))
+            .unwrap();
+        let ro = Store::open_read_only(&dir).unwrap().unwrap();
+        assert!(!ro.has_detection());
+        assert!(ro.list_alerts(&Default::default()).unwrap().is_empty());
+        drop(ro);
+        let store = Store::open(&dir).unwrap();
+        assert_eq!(store.user_version().unwrap(), 4);
+        assert!(store.has_detection());
+        assert!(store.last_detection_run().unwrap().is_none());
+        assert!(store.scan_package_activity().unwrap().is_empty());
     }
 
     #[test]

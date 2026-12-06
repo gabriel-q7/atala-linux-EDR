@@ -47,6 +47,7 @@ pub struct Config {
     pub inventory: Inventory,
     pub watch: Watch,
     pub integrity: Integrity,
+    pub detection: Detection,
     pub alerts: Alerts,
     pub ipc: Ipc,
 }
@@ -215,6 +216,50 @@ impl Default for Integrity {
                 .to_vec(),
             max_files: 20_000,
             max_hash_bytes: 256 * 1024 * 1024,
+        }
+    }
+}
+
+/// One allowlist entry: matching signals get a score reduction equal to
+/// their score, so they raise no alert.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Allow {
+    /// Rule id, or a prefix ending in `*` (`persistence.*`, `*`).
+    pub rule: String,
+    /// Glob matched against the signal's subject (usually a path; `~/`
+    /// is the invoking user's home).
+    pub subject: String,
+    /// Why this is expected; shown in the score explanation.
+    pub reason: String,
+}
+
+/// Detection engine (`atala detect`, ADR 0009).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Detection {
+    pub enabled: bool,
+    /// Run detection after every `atala reconcile` pass.
+    pub after_reconcile: bool,
+    /// Rule ids that are not evaluated.
+    pub disabled_rules: Vec<String>,
+    /// A match of the same rule on the same subject within this many
+    /// seconds of the alert's last match updates that alert.
+    pub dedup_window_s: u32,
+    /// Most events evaluated per run; the rest wait for the next run.
+    pub max_events_per_run: u32,
+    pub allow: Vec<Allow>,
+}
+
+impl Default for Detection {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            after_reconcile: true,
+            disabled_rules: Vec::new(),
+            dedup_window_s: 86_400,
+            max_events_per_run: 500_000,
+            allow: Vec::new(),
         }
     }
 }
@@ -411,6 +456,51 @@ impl Config {
             if !p.starts_with('/') || has_parent || p.len() > 4096 || p.contains('\0') {
                 e.push(format!(
                     "integrity.paths: '{p}' must be an absolute path without '..'"
+                ));
+            }
+        }
+
+        let d = &self.detection;
+        check_range(
+            &mut e,
+            "detection.dedup_window_s",
+            d.dedup_window_s,
+            60,
+            30 * 86_400,
+        );
+        check_range(
+            &mut e,
+            "detection.max_events_per_run",
+            d.max_events_per_run,
+            1_000,
+            10_000_000,
+        );
+        if d.disabled_rules.len() > 256 {
+            e.push("detection.disabled_rules: at most 256 entries are allowed".into());
+        }
+        if d.allow.len() > 256 {
+            e.push("detection.allow: at most 256 entries are allowed".into());
+        }
+        for (i, a) in d.allow.iter().enumerate() {
+            let rule_ok = !a.rule.is_empty()
+                && a.rule.len() <= 96
+                && a.rule[..a.rule.len() - usize::from(a.rule.ends_with('*'))]
+                    .bytes()
+                    .all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-'
+                    });
+            if !rule_ok {
+                e.push(format!(
+                    "detection.allow[{i}].rule: '{}' must be a rule id or a prefix ending in '*'",
+                    a.rule
+                ));
+            }
+            if let Err(err) = crate::detect::glob::Glob::new(&a.subject) {
+                e.push(format!("detection.allow[{i}].subject: {err}"));
+            }
+            if a.reason.trim().is_empty() || a.reason.len() > 500 {
+                e.push(format!(
+                    "detection.allow[{i}].reason: say why this is expected (1 to 500 bytes)"
                 ));
             }
         }
@@ -707,5 +797,28 @@ mod tests {
             c.state_dir(&paths, Some(1000)),
             Some(PathBuf::from("/fx/home/u/.local/state/atala"))
         );
+    }
+
+    #[test]
+    fn detection_allowlist_is_validated() {
+        let ok = Config::from_toml(
+            "[[detection.allow]]\nrule = \"persistence.*\"\nsubject = \"~/.bashrc\"\nreason = \"mine\"\n",
+        )
+        .unwrap();
+        assert!(ok.validate().is_ok());
+        let bad = Config::from_toml(
+            "[detection]\ndedup_window_s = 1\n[[detection.allow]]\nrule = \"Bad Rule\"\nsubject = \"\"\nreason = \" \"\n",
+        )
+        .unwrap();
+        let errors = bad.validate().unwrap_err().join("\n");
+        for key in [
+            "detection.dedup_window_s",
+            "allow[0].rule",
+            "allow[0].subject",
+            "allow[0].reason",
+        ] {
+            assert!(errors.contains(key), "{key} not reported: {errors}");
+        }
+        assert!(Config::from_toml("[[detection.allow]]\nrule = \"*\"\nsubject = \"x\"\nreason = \"r\"\ncommand = \"rm\"\n").is_err());
     }
 }

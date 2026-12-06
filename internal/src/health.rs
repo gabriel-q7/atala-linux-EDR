@@ -307,6 +307,38 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
         Err(reason) => check("integrity", CheckStatus::Unavailable, reason),
     });
 
+    checks.push(match config {
+        Ok(c) if !c.config.detection.enabled => {
+            check("detection", CheckStatus::Ok, "disabled (detection.enabled = false)")
+        }
+        Ok(c) => match crate::detect::load_engine(paths, &c.config) {
+            Ok(engine) => {
+                let corr = engine
+                    .rules()
+                    .iter()
+                    .filter(|r| r.info.kind == crate::detect::rule::RuleKind::Correlation)
+                    .count();
+                check(
+                    "detection",
+                    CheckStatus::Ok,
+                    format!(
+                        "{} rules loaded ({} signal, {corr} correlation; {} disabled, {} allowlist entries)",
+                        engine.rules().len(),
+                        engine.rules().len() - corr,
+                        c.config.detection.disabled_rules.len(),
+                        c.config.detection.allow.len()
+                    ),
+                )
+            }
+            Err(e) => check("detection", CheckStatus::Error, e),
+        },
+        Err(_) => check(
+            "detection",
+            CheckStatus::Unavailable,
+            "configuration is invalid",
+        ),
+    });
+
     checks.push(match std::fs::metadata(paths.path("/proc/net/tcp")) {
         Ok(_) => check("sockets", CheckStatus::Ok, "/proc/net readable"),
         Err(e) => check(

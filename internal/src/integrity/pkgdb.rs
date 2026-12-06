@@ -80,6 +80,28 @@ pub struct PackageDb {
 }
 
 /// Find the package database. `Err` explains why none can be used.
+/// Locations that every package transaction updates: pacman's local
+/// database directory (one subdirectory per installed package version),
+/// dpkg's status file, and the rpm database.
+const DB_MARKERS: &[&str] = &[
+    "/var/lib/pacman/local",
+    "/var/lib/dpkg/status",
+    "/var/lib/rpm",
+    "/usr/lib/sysimage/rpm",
+];
+
+/// Newest modification time (Unix seconds) among [`DB_MARKERS`]. Only
+/// metadata is read.
+pub fn database_mtime(paths: &HostPaths) -> Option<u64> {
+    DB_MARKERS
+        .iter()
+        .filter_map(|m| std::fs::metadata(paths.path(m)).ok())
+        .filter_map(|m| m.modified().ok())
+        .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .max()
+}
+
 pub fn detect(paths: &HostPaths) -> Result<DbKind, String> {
     if paths.path("/var/lib/pacman/local").is_dir() {
         return Ok(DbKind::Pacman);

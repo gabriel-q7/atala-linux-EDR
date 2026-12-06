@@ -6,6 +6,46 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Phase 4: detection engine
+
+- Declarative TOML rule format (`rules/`, embedded in the binary): `all`,
+  `any` and `none` conditions with `in`, `glob` and `present` on per-source
+  fields; unknown keys and fields are rejected at load time. Every rule
+  documents its rationale and benign causes and ships fixtures that must
+  and must not match.
+- 28 built-in rules: process (temporary and hidden-directory execution,
+  shell from a document application), network (connection from a temporary
+  directory, shell connecting out, listener from a user location),
+  persistence (systemd user and system units, autostart, shell startup,
+  cron, SSH keys added, SSH rc), filesystem (`ld.so.preload`, sshd
+  configuration, sensitive configuration, new set-id executables),
+  integrity (modified or new unowned executables, a modified executable
+  being run), baseline (new account, extra UID 0 account, new listener, new
+  enabled service), monitoring (coverage lost), and 3 correlations.
+- Facts from stored events (with parent executable from the same sensor
+  session and the executable's integrity verdict), persistence and
+  integrity changes (with before/after values and package activity), and
+  the newest inventory snapshot compared with the baseline.
+- Explainable scores: base, package-activity reduction, allowlist, and a
+  correlation bonus, each stored with its reason; severity bands from the
+  score.
+- Alerts deduplicated per rule and subject within
+  `detection.dedup_window_s`, with up to 20 evidence references each.
+- `atala detect`, `atala alerts [--severity S] [--limit N]`,
+  `atala alerts show ID`, `atala rules [list]`, `atala rules show ID`,
+  `atala rules test`. `atala reconcile` runs detection after each pass.
+  `atala status` and `atala health` report the engine.
+- Each reconciliation records whether the package database changed since
+  the previous one (metadata only).
+- Storage schema v4 (`detection_state`, `detection_runs`, `signals`,
+  `alerts`, `watch_scans.package_activity`); v1 to v3 databases are
+  migrated.
+- Configuration: `[detection] enabled, after_reconcile, disabled_rules,
+  dedup_window_s, max_events_per_run` and `[[detection.allow]]`;
+  `retention.alerts_days` is now enforced.
+- ADR 0009. `tests/atomic/curated.toml` records the expected Phase 4 rule
+  ids (`expect_phase4`). These are predictions, not runs.
+
 ### Added — Phase 3: persistence and integrity monitoring
 
 - `atala reconcile`: scans a fixed catalogue of persistence locations

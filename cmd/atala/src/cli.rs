@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use atala_core::config::Severity;
 use atala_core::inventory::Source;
 use atala_core::watch::Category;
 
@@ -14,7 +15,7 @@ pub mod exit {
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const PHASE: &str = "Phase 3: persistence and integrity monitoring";
+pub const PHASE: &str = "Phase 4: detection engine";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -63,6 +64,25 @@ pub enum Command {
     Integrity {
         all: bool,
     },
+    /// Evaluate detection rules on data recorded since the last run.
+    Detect,
+    /// List alerts.
+    Alerts {
+        min_severity: Option<Severity>,
+        limit: u32,
+    },
+    /// Show one alert with its explanation and evidence.
+    AlertShow {
+        id: i64,
+    },
+    /// List detection rules.
+    RulesList,
+    /// Show one rule.
+    RuleShow {
+        id: String,
+    },
+    /// Run the fixtures shipped with every rule.
+    RulesTest,
     NotImplemented {
         name: &'static str,
         phase: &'static str,
@@ -77,15 +97,18 @@ pub struct Invocation {
 }
 
 /// Commands from the CLI direction that are not implemented yet.
-pub const PLANNED: &[(&str, &str, &str)] = &[
-    (
-        "alerts",
-        "Phase 4",
-        "List alerts; `alerts show <id>` for detail",
-    ),
-    ("rules", "Phase 4", "List and inspect detection rules"),
-    ("diagnostics", "Phase 5", "Collect local diagnostics"),
-];
+pub const PLANNED: &[(&str, &str, &str)] =
+    &[("diagnostics", "Phase 5", "Collect local diagnostics")];
+
+fn parse_severity(v: &str) -> Option<Severity> {
+    match v {
+        "info" => Some(Severity::Info),
+        "low" => Some(Severity::Low),
+        "medium" => Some(Severity::Medium),
+        "high" => Some(Severity::High),
+        _ => None,
+    }
+}
 
 pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let mut json = false;
@@ -103,6 +126,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let mut full = false;
     let mut watch = false;
     let mut all = false;
+    let mut severity = None;
     let number = |flag: &str, v: Option<&String>| -> Result<u64, String> {
         v.ok_or_else(|| format!("{flag} requires a value"))?
             .parse::<u64>()
@@ -128,6 +152,12 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
                 if !categories.contains(&c) {
                     categories.push(c);
                 }
+            }
+            "--severity" => {
+                let v = it.next().ok_or("--severity requires a value")?;
+                severity = Some(parse_severity(v).ok_or_else(|| {
+                    format!("unknown severity '{v}' (severities: info, low, medium, high)")
+                })?);
             }
             "--interval" => {
                 let n = number("--interval", it.next())?;
@@ -234,6 +264,36 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
             limit: limit.unwrap_or(0),
         },
         ["integrity"] => Command::Integrity { all },
+        ["detect"] => Command::Detect,
+        ["alerts"] => Command::Alerts {
+            min_severity: severity,
+            limit: limit.unwrap_or(0),
+        },
+        ["alerts", "show", id] => Command::AlertShow {
+            id: id
+                .parse::<i64>()
+                .ok()
+                .filter(|n| *n > 0)
+                .ok_or_else(|| format!("alert id must be a positive integer, not '{id}'"))?,
+        },
+        ["rules"] | ["rules", "list"] => Command::RulesList,
+        ["rules", "show", id] => {
+            if id.len() > 96 {
+                return Err("rule id is too long".into());
+            }
+            Command::RuleShow {
+                id: (*id).to_owned(),
+            }
+        }
+        ["rules", "test"] => Command::RulesTest,
+        ["alerts", ..] => {
+            return Err(
+                "usage: atala alerts [--severity LEVEL] [--limit N] | alerts show ID".into(),
+            );
+        }
+        ["rules", ..] => {
+            return Err("usage: atala rules [list] | rules show ID | rules test".into());
+        }
         ["events", ..] => {
             return Err(
                 "usage: atala events [--kind KIND]... [--pid PID] [--limit N] | events collect | events sessions"
@@ -250,11 +310,17 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let is_events = matches!(command, Command::Events { .. });
     let is_changes = matches!(command, Command::Changes { .. });
     let is_reconcile = matches!(command, Command::Reconcile { .. });
+    let is_alerts = matches!(command, Command::Alerts { .. });
     if (!kinds.is_empty() || pid.is_some()) && !is_events {
         return Err("--kind and --pid are only valid with 'atala events'".into());
     }
-    if limit.is_some() && !is_events && !is_changes {
-        return Err("--limit is only valid with 'atala events' and 'atala changes'".into());
+    if limit.is_some() && !is_events && !is_changes && !is_alerts {
+        return Err(
+            "--limit is only valid with 'atala events', 'atala changes' and 'atala alerts'".into(),
+        );
+    }
+    if severity.is_some() && !is_alerts {
+        return Err("--severity is only valid with 'atala alerts'".into());
     }
     if !categories.is_empty() && !is_changes {
         return Err("--category is only valid with 'atala changes'".into());
@@ -336,7 +402,16 @@ pub fn help_text() -> String {
          \x20                              categories: {}\n\
          \x20 integrity [--all]            Show executables that do not match the package\n\
          \x20                              database (all executables with --all)\n\
-         \x20 config validate              Validate the configuration file\n\
+         \x20 detect                       Evaluate detection rules on events, changes and\n\
+         \x20                              snapshots recorded since the last run\n\
+         \x20 alerts [--severity LEVEL] [--limit N]\n\
+         \x20                              List alerts (newest first); LEVEL is the minimum\n\
+         \x20                              severity: info, low, medium, high\n\
+         \x20 alerts show ID               Explain one alert: rule, evidence, score terms\n\
+         \x20 rules [list]                 List detection rules\n\
+         \x20 rules show ID                Show one rule: what it matches and why\n\
+         \x20 rules test                   Run the test fixtures shipped with every rule\n\
+         \x20 config validate             Validate the configuration file\n\
          \x20 version                      Show the version\n\
          \x20 help                         Show this help\n\
          \n\
@@ -353,7 +428,8 @@ pub fn help_text() -> String {
          \nAtala is read-only: it observes and reports, and never changes the system.\n\
          Inventory runs on demand. Runtime events are recorded only while\n\
          'atala events collect' and atala-sensor are running. Persistence and\n\
-         integrity changes are recorded by 'atala reconcile'.\n",
+         integrity changes are recorded by 'atala reconcile', which also runs\n\
+         'atala detect'. Alerts are reports only.\n",
     );
     text
 }
@@ -542,6 +618,34 @@ mod tests {
         for (name, phase, _) in PLANNED {
             assert_eq!(cmd(&[name]), Command::NotImplemented { name, phase });
         }
+    }
+
+    #[test]
+    fn detection_commands_and_flags() {
+        assert_eq!(cmd(&["detect"]), Command::Detect);
+        assert_eq!(
+            cmd(&["alerts", "--severity", "medium", "--limit", "5"]),
+            Command::Alerts {
+                min_severity: Some(Severity::Medium),
+                limit: 5
+            }
+        );
+        assert_eq!(cmd(&["alerts", "show", "7"]), Command::AlertShow { id: 7 });
+        assert!(p(&["alerts", "show", "0"]).is_err());
+        assert!(p(&["alerts", "show", "x"]).is_err());
+        assert!(p(&["alerts", "--severity", "critical"]).is_err());
+        assert!(p(&["events", "--severity", "low"]).is_err());
+        assert_eq!(cmd(&["rules"]), Command::RulesList);
+        assert_eq!(cmd(&["rules", "list"]), Command::RulesList);
+        assert_eq!(cmd(&["rules", "test"]), Command::RulesTest);
+        assert_eq!(
+            cmd(&["rules", "show", "process.exec-from-temp"]),
+            Command::RuleShow {
+                id: "process.exec-from-temp".into()
+            }
+        );
+        assert!(p(&["rules", "edit"]).is_err());
+        assert!(p(&["detect", "--limit", "3"]).is_err());
     }
 
     #[test]

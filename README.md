@@ -11,16 +11,20 @@ and notify the user:
 Observe → Collect → Normalize → Analyze → Alert
 ```
 
-> **Project status: Phase 3 (persistence and integrity monitoring).**
+> **Project status: Phase 4 (detection engine).**
 > Atala takes on-demand, read-only inventories (Phase 1) and records runtime
 > events from an eBPF sensor (Phase 2, validated in a KVM guest on kernel
 > 6.12 only; see [ADR 0006](adr/0006-sensor-design.md)). Phase 3 adds
 > `atala reconcile`: a periodic scan of persistence locations (systemd,
 > autostart, shell startup, cron, SSH keys, sensitive configuration) and of
 > executables against the package database. It records what changed
-> ([ADR 0008](adr/0008-persistence-integrity-monitoring.md)). Changes are
-> records, not alerts: there is no detection engine and no alerting yet.
-> `atala status` says what is active.
+> ([ADR 0008](adr/0008-persistence-integrity-monitoring.md)). Phase 4 adds
+> `atala detect`: 28 declarative rules evaluate stored events, changes and
+> the newest snapshot against the baseline, and raise explainable,
+> deduplicated alerts ([ADR 0009](adr/0009-detection-engine.md)). Detection
+> runs on demand and after each reconciliation, not in real time, and has
+> been checked with synthetic fixtures only. There are no desktop
+> notifications yet. `atala status` says what is active.
 > Atala does not, and will never claim to, detect every threat or provide
 > complete protection.
 
@@ -51,8 +55,9 @@ Observe → Collect → Normalize → Analyze → Alert
 | eBPF sensor (exec, fork lineage, exit, TCP connect/listen), collector, event storage | Implemented (Phase 2); validated in a KVM guest on kernel 6.12 |
 | Persistence monitoring (systemd, autostart, shell startup, cron, SSH keys, sensitive config) with periodic reconciliation | Implemented (Phase 3); tested with fixtures and on one pacman host |
 | Executable integrity against the package database (pacman SHA-256, dpkg MD5; rpm unsupported) | Implemented (Phase 3); dpkg tested with fixtures only |
-| `atala` CLI | `status`, `health`, `inventory`, `events`, `reconcile`, `changes`, `integrity`, `config validate`, `version`, `help` |
-| Detection, alerts | Planned (Phases 4–5) |
+| Detection engine: declarative rules, baseline comparison, correlation, explainable scores, deduplicated alerts | Implemented (Phase 4); synthetic fixtures and an end-to-end CLI test only |
+| `atala` CLI | `status`, `health`, `inventory`, `events`, `reconcile`, `changes`, `integrity`, `detect`, `alerts`, `rules`, `config validate`, `version`, `help` |
+| Desktop notifications, diagnostics | Planned (Phase 5) |
 
 ## Quick start
 
@@ -106,6 +111,23 @@ atala changes                     # recorded changes, newest last
 atala changes --category ssh_keys # one category (systemd_system, autostart, cron, ...)
 atala integrity                   # executables that do not match the package database
 ```
+
+Detection (Phase 4) evaluates everything recorded since its last run: it
+runs after every `atala reconcile`, or on its own with `atala detect`.
+Alerts are reports; Atala never changes the system.
+
+```bash
+atala detect                      # evaluate new events, changes and snapshots
+atala alerts                      # alerts, newest first (--severity medium, --limit N)
+atala alerts show 3               # rule, evidence, score terms, common benign causes
+atala rules                       # the 28 built-in rules (rules/)
+atala rules show persistence.autostart
+atala rules test                  # run every rule's synthetic fixtures
+```
+
+Expected alerts (your own edits, development tools) can be allowlisted with
+`[[detection.allow]]` in the configuration; see
+[configs/atala.example.toml](configs/atala.example.toml).
 
 Snapshots, events and changes are stored in `~/.local/state/atala/atala.db`
 (directory `0700`, file `0600`). Command-line arguments, environment

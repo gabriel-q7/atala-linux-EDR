@@ -1,0 +1,38 @@
+id = "network.shell-outbound"
+title = "Shell opened a network connection"
+category = "network"
+description = "A command shell itself opened a TCP connection to a non-loopback address."
+rationale = """
+Shells rarely open sockets themselves. Bash's /dev/tcp redirection and
+similar tricks are a common way to start a reverse shell without dropping a
+binary."""
+false_positives = [
+  "Scripts that use bash /dev/tcp for health checks or simple downloads",
+]
+attack = ["T1059.004"]
+
+[match]
+source = "event"
+all = [
+  { field = "kind", in = ["net_connect"] },
+  { field = "name", in = ["sh", "bash", "dash", "zsh", "ksh", "mksh", "busybox"] },
+]
+none = [ { field = "remote_scope", in = ["loopback"] } ]
+
+[score]
+base = 60
+
+[[test]]
+name = "bash connects to a public address"
+expect = true
+fields = { kind = "net_connect", path = "/usr/bin/bash", name = "bash", remote_scope = "public" }
+
+[[test]]
+name = "curl connects out"
+expect = false
+fields = { kind = "net_connect", path = "/usr/bin/curl", name = "curl", remote_scope = "public" }
+
+[[test]]
+name = "bash to loopback"
+expect = false
+fields = { kind = "net_connect", path = "/usr/bin/bash", name = "bash", remote_scope = "loopback" }

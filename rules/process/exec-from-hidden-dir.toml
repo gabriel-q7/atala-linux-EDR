@@ -1,0 +1,55 @@
+id = "process.exec-from-hidden-dir"
+title = "Program executed from a hidden directory in a home"
+category = "process"
+description = "A program was executed from a directory whose name starts with a dot inside a home directory, outside common tool locations."
+rationale = """
+Malware that runs without root often hides in dot-directories of the user's
+home (for example ~/.cache/.x or ~/.config/updater), where file managers do
+not show it."""
+false_positives = [
+  "Developer toolchains installed in the home (rustup, nvm, pyenv, SDKMAN, Go)",
+  "Applications that keep helper binaries under ~/.config or ~/.var",
+]
+attack = ["T1564.001"]
+
+[match]
+source = "event"
+all = [
+  { field = "kind", in = ["process_exec"] },
+  { field = "path", glob = ["/home/*/.*/**", "/root/.*/**"] },
+]
+none = [ { field = "path", glob = [
+  "/home/*/.local/**", "/root/.local/**",
+  "/home/*/.cargo/**", "/root/.cargo/**",
+  "/home/*/.rustup/**", "/root/.rustup/**",
+  "/home/*/.nvm/**", "/home/*/.pyenv/**", "/home/*/.sdkman/**",
+  "/home/*/.npm/**", "/home/*/.bun/**", "/home/*/.deno/**",
+  "/home/*/.vscode*/**", "/home/*/.cursor*/**", "/home/*/.var/app/**",
+  "/home/*/.steam/**", "/home/*/.mozilla/**",
+  "/home/*/.cache/JetBrains/**", "/home/*/.cache/ms-playwright/**",
+  "/home/*/.cache/pre-commit/**", "/home/*/.cache/go-build/**",
+  "/home/*/.claude/**",
+] } ]
+
+[score]
+base = 30
+
+[[test]]
+name = "binary in a hidden cache folder"
+expect = true
+fields = { kind = "process_exec", path = "/home/u/.cache/.sys/updater" }
+
+[[test]]
+name = "binary in ~/.config"
+expect = true
+fields = { kind = "process_exec", path = "/home/u/.config/dbus/x" }
+
+[[test]]
+name = "cargo-installed tool"
+expect = false
+fields = { kind = "process_exec", path = "/home/u/.cargo/bin/rg" }
+
+[[test]]
+name = "visible home folder"
+expect = false
+fields = { kind = "process_exec", path = "/home/u/bin/tool" }

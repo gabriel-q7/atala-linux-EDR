@@ -1,0 +1,34 @@
+id = "persistence.ssh-authorized-keys"
+title = "SSH key added to authorized_keys"
+category = "persistence"
+description = "One or more keys were added to an authorized_keys file (identified by fingerprint; comments are not stored)."
+rationale = """
+An added key gives its owner password-less login that survives password
+changes. It is one of the most common persistence steps after a compromise."""
+false_positives = [
+  "Adding your own key with ssh-copy-id",
+  "Configuration management that deploys keys",
+]
+attack = ["T1098.004"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["ssh_keys"] },
+  { field = "kind", in = ["added", "modified"] },
+  { field = "name", glob = ["authorized_keys*"] },
+]
+none = [ { field = "keys_added", in = ["0"] } ]
+
+[score]
+base = 60
+
+[[test]]
+name = "key added"
+expect = true
+fields = { category = "ssh_keys", kind = "modified", path = "/home/u/.ssh/authorized_keys", name = "authorized_keys", keys_added = "1", keys_removed = "0" }
+
+[[test]]
+name = "key removed only"
+expect = false
+fields = { category = "ssh_keys", kind = "modified", path = "/home/u/.ssh/authorized_keys", name = "authorized_keys", keys_added = "0", keys_removed = "1" }

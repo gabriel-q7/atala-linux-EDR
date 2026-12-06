@@ -1,0 +1,34 @@
+id = "persistence.shell-startup"
+title = "Shell startup file created or changed"
+category = "persistence"
+description = "A shell startup file (such as ~/.bashrc, ~/.profile or /etc/profile.d/*) appeared or changed."
+rationale = """
+Commands in startup files run in every new shell. Attackers append
+downloaders, aliases that hijack sudo, or LD_PRELOAD settings to them."""
+false_positives = [
+  "Editing your own shell configuration",
+  "Installers that add PATH entries (rustup, nvm, conda, SDKMAN)",
+  "Package upgrades of files in /etc (reduced when the package database changed)",
+]
+attack = ["T1546.004"]
+
+[match]
+source = "change"
+all = [
+  { field = "category", in = ["shell_startup"] },
+  { field = "kind", in = ["added", "modified"] },
+]
+
+[score]
+base = 30
+package_activity = -20
+
+[[test]]
+name = "bashrc changed"
+expect = true
+fields = { category = "shell_startup", kind = "modified", path = "/home/u/.bashrc", changed = "sha256" }
+
+[[test]]
+name = "cron change is another rule"
+expect = false
+fields = { category = "cron", kind = "modified", path = "/etc/crontab" }

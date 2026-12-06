@@ -123,7 +123,8 @@ How history is stored:
   `atala integrity [--all]`. `atala status` and `atala health` report the
   last reconciliation and the package database.
 - **Changes are records, not alerts.** Severity, baseline policy and
-  correlation belong to Phase 4.
+  correlation belong to Phase 4. (Phase 4 outcome, ADR 0009: rules turn
+  changes into alerts; each reconciliation also records package activity.)
 
 ## Consequences
 
@@ -151,7 +152,8 @@ How history is stored:
   executables, 5,076 entries). One machine, not a benchmark.
 - Busy locations (`/etc` packages being upgraded) produce bursts of changes
   during package transactions. Phase 4 must correlate them with package
-  activity before alerting.
+  activity before alerting. (Done in ADR 0009 as a score reduction when the
+  package database changed since the previous reconciliation.)
 
 ## Validation still required
 

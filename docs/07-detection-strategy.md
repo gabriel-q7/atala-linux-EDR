@@ -1,81 +1,110 @@
 # 7. Detection Strategy
 
-> All detection functionality is **[Planned]** (Phase 4). No rules exist yet.
-> This document records the philosophy that rule development must follow.
+> **[Implemented]** in Phase 4 ([ADR 0009](../adr/0009-detection-engine.md)):
+> 28 deterministic rules (25 signal, 3 correlation), explainable scores,
+> deduplicated alerts, `atala detect`, `atala alerts`, `atala rules`.
+> Checked with synthetic fixtures and an end-to-end CLI test only. Atala
+> has no measured detection rate.
 
 ## 7.1 Philosophy
 
-1. **Deterministic and explainable.** Every alert must answer: *which rule*,
-   *which evidence*, *why it matters*, *what is normal*. No opaque machine
-   learning in the core engine.
-2. **Behaviour over signatures.** Focus on what processes do (execute from
-   temporary directories, gain persistence, touch credentials), not on file
-   hashes of known malware.
+1. **Deterministic and explainable.** Every alert answers four questions:
+   which rule, which evidence, why it matters, and what is normal. The core
+   engine has no machine learning.
+2. **Behaviour over signatures.** Rules look at what happens: execution from
+   temporary directories, new persistence, changed system binaries. They do
+   not use hashes of known malware.
 3. **Baseline-aware.** A personal workstation has a small, fairly stable set
-   of services and autostart entries. Changes to that set are high-signal.
-4. **Correlation for severity.** Single weak signals are informational;
-   sequences raise severity (e.g. download → chmod +x → execute → persist).
-5. **Few, good rules.** Each rule needs a documented rationale, test fixture
-   and expected false positives before it ships.
+   of services, accounts, listeners and autostart entries. Changes to that
+   set are high-signal.
+4. **Correlation for severity.** A single weak signal is low or medium; a
+   related pair raises the score.
+5. **Few, good rules.** Each rule has a rationale, documented benign causes,
+   and fixtures that must and must not match.
 6. **Observe, never act.** Detections produce alerts, never remediation.
 
 ## 7.2 Signal sources
 
-| Source | Examples | Phase |
+| Source | Facts | Phase |
 |---|---|---|
-| Inventory and baseline | New systemd unit, new SUID binary, new listening port | 1, 3 |
-| Process events | Exec from `/tmp`, `/dev/shm`, hidden directories; unusual parent-child pairs (e.g. office suite → shell) | 2 |
-| Persistence changes | `~/.config/autostart`, user systemd units, shell rc files, cron, `authorized_keys` | 3 **[Implemented]** as recorded changes (`atala changes`); rules are Phase 4 |
-| Integrity | Changed binary in a system path without a package transaction | 3 **[Implemented]** as verdicts (`atala integrity`); rules are Phase 4 |
-| Network | New listener; outbound connection from a process that never had one | 2, 4 |
+| Process events | Exec path, name, directory, uid, parent's executable (same sensor session), integrity verdict of the executable | 2 data, 4 rules |
+| Network events | TCP connect/listen, addresses, ports, address scope, executable when known | 2 data, 4 rules |
+| Persistence and integrity changes | Category, kind, before/after attributes, setid, SSH key counts, package activity | 3 data, 4 rules |
+| Inventory baseline | Records of the newest snapshot that are added, removed or changed relative to the baseline snapshot (users, groups, services, sockets, packages, files) | 1 data, 4 rules |
 
-## 7.3 Rule model (direction)
+Facts carry only data that Atala already stores. They never include command
+lines, environment variables or file contents.
 
-Rules live in [rules/](../rules/README.md), grouped by category
-(`process`, `persistence`, `filesystem`, `network`). Intended fields:
+## 7.3 Rule model
 
-```toml
-id = "persistence.user-systemd-unit-created"
-title = "New user systemd unit"
-severity = "medium"            # info | low | medium | high
-category = "persistence"
-description = "A unit file appeared in ~/.config/systemd/user/."
-rationale = "User units are a common persistence mechanism that needs no root."
-false_positives = ["Installing desktop applications that ship user units"]
-[match]
-event = "file.created"
-path_glob = "~/.config/systemd/user/*.service"
-[score]
-base = 40
-```
+Rules are TOML files in [rules/](../rules/README.md), embedded in the binary.
+The format, field lists and fixtures are documented there.
 
-The rule language must not support code execution, shell commands, file
-reads or network access. Exact syntax will be decided with Phase 4 and may
-be recorded in a new ADR.
+- **Signal rules** match one fact with `all`, `any` and `none` conditions.
+  The operators are `in`, `glob` and `present`.
+- **Correlation rules** pair signals from two named rules within a time
+  window. They can require order and equal field values.
 
-## 7.4 Risk scoring (direction)
+The format cannot run code or commands, read files, or reach the network.
+Unknown keys and unknown fields are errors when rules are loaded.
 
-`score = base(rule) + Σ correlation bonuses − Σ baseline/allowlist reductions`,
-capped to 0–100. Every alert stores each contributing term so that the
-score is fully explainable in `atala alerts show <id>`.
+## 7.4 Risk scoring
 
-## 7.5 Known limitations
+`score = base + package_activity + allowlist`, capped to 0–100. For
+correlations: `score = max(signal scores) + bonus`, capped to 100.
 
-- An attacker with root or kernel access can evade or disable detection.
-- Short-lived processes may be missed if the sensor is unavailable and only
-  `/proc` scanning is active; this is reported as reduced coverage.
-- Interpreted code (scripts run by `python`, `bash`) appears as the
-  interpreter; arguments are not collected by default for privacy reasons,
-  which limits visibility. This is a deliberate trade-off.
+| Term | When | Value |
+|---|---|---|
+| `base` | Always | The rule's `score.base` (1–100) |
+| `package_activity` | The rule opts in, and the package database changed since the previous reconciliation | `score.package_activity` (≤ 0) |
+| `allowlist` | A `[[detection.allow]]` entry matches the rule and the subject | Minus the score so far (result 0, no alert) |
+| `correlation` | Correlation rules | `score.bonus` |
+| `cap` | The sum is above 100 | Brings it back to 100 |
+
+Severity bands: info 0–24, low 25–49, medium 50–74, high 75–100.
+
+`atala alerts show ID` prints every term with its reason, the evidence
+records, the rule's rationale and its documented benign causes.
+
+## 7.5 Alerts
+
+- One alert per rule and subject. Matches within
+  `detection.dedup_window_s` (one day) of the alert's last match update it:
+  the count, last seen, up to 20 evidence items, and the highest score.
+- Alerts are kept for `retention.alerts_days` (90). Signals are kept 7 days
+  for correlation.
+- Evaluation runs when `atala detect` or `atala reconcile` runs, not in real
+  time.
+
+## 7.6 Known limitations
+
+- An attacker with root or kernel access can evade or disable detection,
+  including by editing Atala's database.
+- Short-lived processes are missed when the sensor is not running; only
+  stored events are evaluated.
+- There are no file-write or file-open events, so "download → chmod →
+  execute" cannot be linked through the file. Persistence changes are seen
+  at the next reconciliation and timed by it.
+- Interpreted code appears as the interpreter. Command lines are not
+  collected, for privacy.
+- A process's parent is known only if the parent was exec'd during the same
+  sensor session.
+- Package activity is detected per reconciliation interval. A malicious
+  change in the same interval as a package upgrade gets the same reduction;
+  the explanation shows it.
 - Containers and namespaces complicate path and PID attribution.
-- Rules will produce false positives on developer workstations; tuning via
-  allowlists is expected.
-- Dropped events (backpressure) create blind spots; they are counted and
-  shown, not hidden.
+- Rules produce false positives on developer workstations (temporary and
+  hidden directories, shell startup edits). Tuning with
+  `detection.allow` and `detection.disabled_rules` is expected.
+- Dropped events (backpressure) are blind spots. They are counted
+  (`atala events sessions`), not hidden.
 
-## 7.6 Evaluation [Planned, Phase 6]
+## 7.7 Evaluation [Planned, Phase 6]
 
-Each rule ships with benign synthetic scenarios in `tests/fixtures/` that
-trigger it in a VM, plus scenarios that must **not** trigger it. Detection
-quality is reported as observed true/false positives for those scenarios
-only — never as a general detection rate.
+Today each rule ships synthetic fixtures. `atala rules test` and the unit
+tests run them; they check rule logic only.
+
+Phase 6 adds benign scenarios that trigger rules in a VM, plus the curated
+Atomic Red Team atomics ([ADR 0007](../adr/0007-atomic-red-team-scenarios.md)),
+with expected rule ids in `expect_phase4`. Results will be reported for
+those scenarios only, never as a general detection rate.

@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use crate::cli::{Command, Invocation, PHASE, VERSION, exit, help_text};
 use crate::output::{opt, sanitize, table};
-use crate::watch_cmds;
+use crate::{detect_cmds, watch_cmds};
 
 /// What to print and how to exit.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -103,6 +103,25 @@ pub fn run(inv: &Invocation, paths: &HostPaths) -> Outcome {
         Command::Integrity { all } => with_config(inv, paths, |c| {
             watch_cmds::integrity_cmd(inv, paths, c, *all)
         }),
+        Command::Detect => with_config(inv, paths, |c| detect_cmds::detect_cmd(inv, paths, c)),
+        Command::Alerts {
+            min_severity,
+            limit,
+        } => with_config(inv, paths, |c| {
+            detect_cmds::alerts_cmd(inv, paths, c, *min_severity, *limit)
+        }),
+        Command::AlertShow { id } => with_config(inv, paths, |c| {
+            detect_cmds::alert_show_cmd(inv, paths, c, *id)
+        }),
+        Command::RulesList => {
+            with_config(inv, paths, |c| detect_cmds::rules_list_cmd(inv, paths, c))
+        }
+        Command::RuleShow { id } => with_config(inv, paths, |c| {
+            detect_cmds::rule_show_cmd(inv, paths, c, id)
+        }),
+        Command::RulesTest => {
+            with_config(inv, paths, |c| detect_cmds::rules_test_cmd(inv, paths, c))
+        }
     }
 }
 
@@ -132,7 +151,7 @@ struct StatusJson {
     persistence: String,
     inventory: &'static str,
     kernel_sensor: String,
-    detection_engine: &'static str,
+    detection_engine: String,
     storage: String,
     configuration: String,
 }
@@ -229,7 +248,10 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
         persistence: persistence_summary(state_dir.as_deref()),
         inventory: "available on demand",
         kernel_sensor: format!("{}: {}", sensor.status.label(), sensor.detail),
-        detection_engine: "not implemented (Phase 4)",
+        detection_engine: detect_cmds::detection_summary(
+            state_dir.as_deref(),
+            loaded.as_ref().ok(),
+        ),
         storage: storage_summary(state_dir.as_deref()),
         configuration,
     };
@@ -237,11 +259,11 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
         return to_json(&s);
     }
     let footer = if active {
-        "Runtime events are being recorded. No detection rules run yet and no alerts\n\
-         are produced (Phase 4).\n"
+        "Runtime events are being recorded. Rules evaluate them when 'atala detect' or\n\
+         'atala reconcile' runs, not in real time.\n"
     } else {
-        "No system activity is being recorded right now and no alerts are produced.\n\
-         Record runtime events with 'atala events collect' plus atala-sensor.\n"
+        "No runtime events are being recorded right now. Record them with\n\
+         'atala events collect' plus atala-sensor; 'atala detect' evaluates them.\n"
     };
     Outcome::ok(format!(
         "Atala Linux {VERSION} - {PHASE}\n\
@@ -255,11 +277,11 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
          Configuration:     {}\n\
          \n\
          {footer}\
-         Atala does not protect this system yet.\n",
+         Atala detects and reports only; it does not block or repair anything.\n",
         sanitize(&s.monitoring),
         sanitize(&s.persistence),
         sanitize(&s.kernel_sensor),
-        s.detection_engine,
+        sanitize(&s.detection_engine),
         sanitize(&s.storage),
         sanitize(&s.configuration)
     ))
@@ -291,9 +313,7 @@ fn health_cmd(inv: &Invocation, paths: &HostPaths) -> Outcome {
         let mut text = table(&["CHECK", "STATUS", "DETAIL"], &rows);
         text.push_str(&format!("\nOverall: {}\n", report.overall.label()));
         if report.overall != CheckStatus::Error {
-            text.push_str(
-                "(degraded is expected while no sensor is connected and detection is not implemented)\n",
-            );
+            text.push_str("(degraded is expected while no sensor is connected)\n");
         }
         Outcome::ok(text)
     };

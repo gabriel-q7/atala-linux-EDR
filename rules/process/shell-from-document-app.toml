@@ -1,0 +1,49 @@
+id = "process.shell-from-document-app"
+title = "Shell started by a browser, office suite or document viewer"
+category = "process"
+description = "A command shell was executed by a web browser, office suite, mail client or document viewer."
+rationale = """
+These applications open untrusted content. A shell started directly by one
+of them is a classic sign of a malicious document, a browser exploit or a
+booby-trapped link handler."""
+false_positives = [
+  "Browsers or mail clients started through a wrapper script that runs a shell",
+  "Office macros or extensions you wrote yourself that call shell commands",
+  "'Open with' or download handlers configured to use a shell script",
+]
+attack = ["T1204.002", "T1059.004"]
+
+[match]
+source = "event"
+all = [
+  { field = "kind", in = ["process_exec"] },
+  { field = "name", in = ["sh", "bash", "dash", "zsh", "fish", "ksh", "mksh", "tcsh", "csh", "busybox"] },
+  { field = "parent_name", glob = [
+    "firefox*", "chrome*", "chromium*", "brave*", "vivaldi*", "opera*", "msedge*",
+    "soffice*", "libreoffice*", "oosplash", "evince", "okular", "atril", "xreader",
+    "zathura", "thunderbird*", "evolution", "geary",
+  ] },
+]
+
+[score]
+base = 55
+
+[[test]]
+name = "firefox runs bash"
+expect = true
+fields = { kind = "process_exec", path = "/usr/bin/bash", name = "bash", parent_path = "/usr/lib/firefox/firefox", parent_name = "firefox" }
+
+[[test]]
+name = "LibreOffice runs sh"
+expect = true
+fields = { kind = "process_exec", path = "/usr/bin/sh", name = "sh", parent_name = "soffice.bin" }
+
+[[test]]
+name = "terminal runs bash"
+expect = false
+fields = { kind = "process_exec", path = "/usr/bin/bash", name = "bash", parent_name = "konsole" }
+
+[[test]]
+name = "parent unknown"
+expect = false
+fields = { kind = "process_exec", path = "/usr/bin/bash", name = "bash" }

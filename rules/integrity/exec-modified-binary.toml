@@ -1,0 +1,29 @@
+id = "integrity.exec-modified-binary"
+title = "Modified system executable was run"
+category = "integrity"
+description = "A program ran whose file did not match the package database at the last reconciliation."
+rationale = """
+Running a binary that changed outside the package manager is more serious
+than the change alone: whatever was planted is now active."""
+false_positives = ["Binaries you rebuilt or patched yourself"]
+attack = ["T1554"]
+
+[match]
+source = "event"
+all = [
+  { field = "kind", in = ["process_exec"] },
+  { field = "integrity", in = ["modified"] },
+]
+
+[score]
+base = 75
+
+[[test]]
+name = "modified sudo runs"
+expect = true
+fields = { kind = "process_exec", path = "/usr/bin/sudo", integrity = "modified" }
+
+[[test]]
+name = "verified binary runs"
+expect = false
+fields = { kind = "process_exec", path = "/usr/bin/ls", integrity = "verified" }

@@ -1,0 +1,39 @@
+id = "baseline.new-listening-socket"
+title = "Listening socket not in the baseline"
+category = "baseline"
+description = "The latest inventory snapshot shows a TCP socket listening on a non-loopback address that the baseline did not have."
+rationale = """
+New listeners expose services to the network; backdoors often listen on an
+unusual port. A workstation's set of listeners is usually small and stable."""
+false_positives = [
+  "Starting a service or development server bound to all interfaces",
+  "Desktop applications that listen for local network discovery",
+]
+attack = ["T1571"]
+
+[match]
+source = "baseline"
+all = [
+  { field = "inventory", in = ["sockets"] },
+  { field = "kind", in = ["added"] },
+  { field = "state", in = ["LISTEN"] },
+]
+none = [ { field = "local_scope", in = ["loopback"] } ]
+
+[score]
+base = 30
+
+[[test]]
+name = "new listener on all interfaces"
+expect = true
+fields = { inventory = "sockets", kind = "added", key = "sock:tcp:0.0.0.0:4444:0.0.0.0:0", state = "LISTEN", local_address = "0.0.0.0", local_scope = "unspecified" }
+
+[[test]]
+name = "new loopback listener"
+expect = false
+fields = { inventory = "sockets", kind = "added", key = "sock:tcp:127.0.0.1:8080:0.0.0.0:0", state = "LISTEN", local_scope = "loopback" }
+
+[[test]]
+name = "established connection"
+expect = false
+fields = { inventory = "sockets", kind = "added", state = "ESTABLISHED", local_scope = "private" }

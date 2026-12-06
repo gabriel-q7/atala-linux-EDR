@@ -1,0 +1,40 @@
+id = "baseline.new-enabled-service"
+title = "Service enabled that was not in the baseline"
+category = "baseline"
+description = "The latest inventory snapshot shows an enabled systemd unit that the baseline snapshot did not have, or did not have enabled."
+rationale = """
+Enabled units start automatically. Comparing with the baseline catches
+services enabled while reconciliation was not running, including ones whose
+unit files live outside the watched directories."""
+false_positives = [
+  "Installing packages whose services are enabled by default",
+  "Enabling a service yourself",
+]
+attack = ["T1543.002"]
+
+[match]
+source = "baseline"
+all = [
+  { field = "inventory", in = ["services"] },
+  { field = "kind", in = ["added", "changed"] },
+  { field = "unit_file_state", in = ["enabled", "enabled-runtime"] },
+]
+any = [ { field = "kind", in = ["added"] }, { field = "changed", glob = ["*unit_file_state*"] } ]
+
+[score]
+base = 30
+
+[[test]]
+name = "new enabled service"
+expect = true
+fields = { inventory = "services", kind = "added", key = "unit:system:x.service", unit_file_state = "enabled" }
+
+[[test]]
+name = "existing service became enabled"
+expect = true
+fields = { inventory = "services", kind = "changed", key = "unit:system:x.service", unit_file_state = "enabled", changed = "active,unit_file_state" }
+
+[[test]]
+name = "enabled service only changed its run state"
+expect = false
+fields = { inventory = "services", kind = "changed", key = "unit:system:x.service", unit_file_state = "enabled", changed = "active,sub" }

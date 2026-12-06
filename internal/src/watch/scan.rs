@@ -321,6 +321,9 @@ pub struct Scan {
     pub integrity: Option<IntegritySummary>,
     /// Digests to remember for the next scan (integrity hash cache).
     pub cache: Vec<CacheEntry>,
+    /// Newest modification time (Unix seconds) of the package databases,
+    /// sampled at the start of the scan; `None` when none was found.
+    pub package_db_mtime: Option<u64>,
 }
 
 /// Run a scan. `cache` holds digests from earlier scans keyed by host path;
@@ -332,6 +335,7 @@ pub fn scan(
     full: bool,
 ) -> Scan {
     let started_at = crate::time::now_unix();
+    let package_db_mtime = integrity::pkgdb::database_mtime(paths);
     let p = scan_persistence(
         paths,
         &config.inventory.sensitive_paths,
@@ -348,6 +352,7 @@ pub fn scan(
         notes: p.notes,
         integrity: None,
         cache: Vec::new(),
+        package_db_mtime,
     };
     if config.integrity.enabled {
         let r = integrity::scan(paths, &config.integrity, cache, full);

@@ -29,7 +29,8 @@ What Atala can observe today (Phases 1–2):
   `process_exit`, fork lineage, and, when the `network` source is enabled
   (off by default), TCP connect attempts and listens.
 - No file-access, file-write or permission-change events; no rules; no
-  alerts.
+  alerts. (Phase 4 later added rules and alerts, ADR 0009; there are still
+  no file-access, file-write or permission-change events.)
 
 ## Considered options
 
@@ -127,4 +128,5 @@ SHA-256 digests.
    (`useradd`, `crontab`, `setcap`, `gcc` for T1574.006).
 3. Re-evaluate the "expected" column when Phase 3 (persistence and
    integrity) and Phase 4 (rules) land; promote this ADR to Accepted after
-   the first full evidence-backed run.
+   the first full evidence-backed run. Both have landed; the predictions
+   are in `expect_phase3` and `expect_phase4` and have not been run.

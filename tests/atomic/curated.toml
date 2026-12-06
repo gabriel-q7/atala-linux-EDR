@@ -21,6 +21,9 @@
 #                   recorded before running
 #   expect_phase3   what `atala reconcile` should report on its next run
 #                   (prediction recorded before running; not yet run)
+#   expect_phase4   rule ids `atala detect` should raise after the reconcile
+#                   or events above (prediction recorded before running;
+#                   not yet run)
 #   expect_later    signal expected once later phases land
 #   role            "trigger"   should eventually raise an alert
 #                   "blind-spot" documents a known gap; a miss is expected
@@ -64,6 +67,7 @@ sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of useradd; inventory: new account evil_user, /etc/passwd SHA-256 changed"
 expect_phase3 = "sensitive_config: /etc/passwd, /etc/group modified (sha256); /etc/shadow, /etc/gshadow modified (sha256 as root, size/mtime as a user)"
+expect_phase4 = "filesystem.sensitive-config for /etc/passwd and /etc/group (and /etc/shadow, /etc/gshadow as root); baseline.new-user once a new inventory snapshot is taken"
 expect_later = "Phase 3-4: new local account vs. baseline"
 role = "trigger"
 
@@ -77,6 +81,7 @@ sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of systemctl and /bin/touch (child of systemd); inventory: new unit art-systemd-service.service, enabled"
 expect_phase3 = "systemd_system: unit file added under /etc/systemd/system plus its *.wants/ link (link_target)"
+expect_phase4 = "persistence.system-systemd-unit for the unit file and its *.wants/ link (two subjects); baseline.new-enabled-service once a new inventory snapshot is taken"
 expect_later = "Phase 3: systemd service change; Phase 4: new system unit vs. baseline"
 role = "trigger"
 
@@ -90,6 +95,7 @@ sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of crontab only; crontab contents are not inventoried"
 expect_phase3 = "cron: /var/spool/cron/<user> added or modified when reconcile runs as root; as a user /var/spool/cron is unreadable and reported as not observable"
+expect_phase4 = "persistence.cron when reconcile runs as root; nothing as a user (location not observable)"
 expect_later = "Phase 3: user crontab change"
 role = "trigger"
 
@@ -103,6 +109,7 @@ sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "nothing: the write is a shell redirection (no exec); /etc/cron.d is not in sensitive_paths"
 expect_phase3 = "cron: new file in /etc/cron.d (added)"
+expect_phase4 = "persistence.cron"
 expect_later = "Phase 3: new file in /etc/cron.d"
 role = "trigger"
 
@@ -116,6 +123,7 @@ sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of cat; inventory: ~/.ssh/authorized_keys mtime changes, SHA-256 unchanged (same content rewritten); create the file in the VM image first"
 expect_phase3 = "ssh_keys: no change when the content is rewritten unchanged (digest equal, mtime ignored by design); a new key is reported by fingerprint"
+expect_phase4 = "nothing for an unchanged rewrite; persistence.ssh-authorized-keys if a key is added"
 expect_later = "Phase 3: authorized_keys change (decide whether a rewrite with identical content alerts)"
 role = "trigger"
 
@@ -129,6 +137,7 @@ sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "nothing: shell redirection, ~/.bashrc not in sensitive_paths"
 expect_phase3 = "shell_startup: ~/.bashrc modified (sha256)"
+expect_phase4 = "persistence.shell-startup (low)"
 expect_later = "Phase 3: shell rc file change"
 role = "trigger"
 
@@ -142,6 +151,7 @@ sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of sudo and sh; inventory: /etc/ld.so.preload appears with new SHA-256. Library is built with gcc in the preparation step"
 expect_phase3 = "sensitive_config: /etc/ld.so.preload added"
+expect_phase4 = "filesystem.ld-preload (high)"
 expect_later = "Phase 3-4: ld.so.preload created or changed"
 role = "trigger"
 
@@ -157,6 +167,7 @@ sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of touch, chown, chmod (no arguments, so the setuid change itself is invisible)"
 expect_phase3 = "nothing: the file is outside integrity.paths (set-id bits are only counted there)"
+expect_phase4 = "nothing (file outside integrity.paths)"
 expect_later = "needs a SUID scan or permission-change events; not on the roadmap yet"
 role = "blind-spot"
 
@@ -169,6 +180,7 @@ root = true
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of touch, sudo, setcap; exec of setcap is itself rare on a workstation"
+expect_phase4 = "nothing (no rule for setcap; file capabilities are not collected)"
 expect_later = "Phase 4: exec of setcap outside package transactions"
 role = "trigger"
 
@@ -183,6 +195,7 @@ root = false
 sensor_sources = ["process_exec"]
 overrides = { host = "127.0.0.1" }
 expect_phase2 = "exec of sh, chmod, sh, ping; script path /tmp/art.sh is an argument, so it is not visible"
+expect_phase4 = "nothing (script path is an argument)"
 expect_later = "interpreter running a /tmp script stays invisible while arguments are not collected"
 role = "blind-spot"
 
@@ -195,6 +208,7 @@ root = false
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of mktemp, bash, id; lineage bash -> id"
+expect_phase4 = "nothing (script path is an argument)"
 expect_later = "same blind spot as 7e7ac3ed for the script path"
 role = "blind-spot"
 
@@ -207,6 +221,7 @@ root = false
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of awk, then sh with parent awk (lineage from fork records)"
+expect_phase4 = "nothing (awk is not a document application; no generic parent-child rule)"
 expect_later = "Phase 4: unusual parent-child pair (awk -> sh)"
 role = "trigger"
 
@@ -220,6 +235,7 @@ sensor_sources = ["process_exec", "network"]
 # Served inside the guest from the pinned atomics/T1105/src/atomic.sh.
 overrides = { remote_url = "http://127.0.0.1:8000/atomic.sh" }
 expect_phase2 = "exec of curl, TCP connect from curl to 127.0.0.1:8000, exec of chmod and bash"
+expect_phase4 = "nothing (loopback download; the script runs through bash and its path is an argument)"
 expect_later = "Phase 4: download -> execute correlation (needs file events to link the file)"
 role = "trigger"
 
@@ -234,6 +250,7 @@ root = true
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of sudo, cat; reading /etc/shadow is not observed (no file-access events)"
+expect_phase4 = "nothing"
 expect_later = "not covered by any planned phase"
 role = "blind-spot"
 
@@ -246,6 +263,7 @@ root = false
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of rm; target path is an argument, not visible"
+expect_phase4 = "nothing"
 expect_later = "not covered by any planned phase"
 role = "blind-spot"
 
@@ -258,6 +276,7 @@ root = false
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of mkdir only"
+expect_phase4 = "nothing (no exec from the hidden directory)"
 expect_later = "Phase 4 rule 'exec from hidden directory' needs a follow-up exec; this atomic alone should not alert"
 role = "blind-spot"
 
@@ -273,6 +292,7 @@ sensor_sources = ["network"]
 # Default host is 192.168.1.1; never scan anything but loopback.
 overrides = { host = "127.0.0.1" }
 expect_phase2 = "about 65,535 TCP connect attempts from bash; drop counters reported by `atala events sessions`"
+expect_phase4 = "nothing (loopback connections are excluded from network rules)"
 expect_later = "Phase 6: event-storm evidence (bounded memory, drops counted at each stage)"
 role = "load"
 
@@ -285,6 +305,7 @@ root = false
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of hostname"
+expect_phase4 = "nothing"
 expect_later = "must never alert"
 role = "control"
 
@@ -297,6 +318,7 @@ root = false
 sensor_sources = ["process_exec"]
 overrides = {}
 expect_phase2 = "exec of uname"
+expect_phase4 = "nothing"
 expect_later = "must never alert"
 role = "control"
 

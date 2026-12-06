@@ -8,6 +8,8 @@
 
 pub mod collector;
 pub mod config;
+pub mod detect;
+pub mod detect_store;
 pub mod event_store;
 pub mod hashing;
 pub mod health;
