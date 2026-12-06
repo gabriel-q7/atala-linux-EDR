@@ -61,6 +61,22 @@ or service changes, no BPF programs that can modify behaviour (e.g. no
 `bpf_send_signal`, no `bpf_override_return`, no LSM programs that deny
 operations, no XDP/TC programs that drop packets).
 
+### Phase 1 inventory [Implemented]
+
+- Runs as the invoking user; requires no privileges and never asks for them.
+  Data that needs privileges is reported as partial coverage.
+- Reads `/proc`, `/etc/passwd`, `/etc/group`, package databases, unit
+  directories and the configured sensitive paths. Never reads `/etc/shadow`,
+  `/proc/<pid>/cmdline`, `/proc/<pid>/environ` or process memory.
+- Runs two read-only helper programs with fixed arguments, no shell, a
+  timeout and a capped output size: `systemctl list-unit-files|list-units|
+  is-system-running` and, on rpm systems, `rpm -qa --qf ...`. Collected data
+  is never used to build a command line.
+- Writes only its own database (directory `0700`, file `0600`) and refuses a
+  state directory accessible by other users.
+- Output to the terminal escapes control and bidirectional-override
+  characters from collected strings.
+
 ## 4.6 IPC security [Proposed]
 
 Decided in [ADR 0003](../adr/0003-local-ipc.md):

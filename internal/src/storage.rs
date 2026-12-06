@@ -1,0 +1,472 @@
+//! SQLite persistence of inventory snapshots (ADR 0004).
+//!
+//! - The state directory is created `0700` and the database `0600`.
+//! - WAL journal, `synchronous=NORMAL`, foreign keys on, incremental vacuum.
+//! - Every snapshot is written in one transaction with bound parameters.
+//! - The first snapshot becomes the baseline; later ones only if requested.
+//! - Retention keeps the baseline plus the newest N snapshots.
+//! - Writing stops with [`StorageError::Full`] when the size cap is reached.
+
+use std::fs::{DirBuilder, OpenOptions};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rusqlite::{Connection, OpenFlags, params};
+use serde::Serialize;
+
+use crate::inventory::Inventory;
+
+pub const DB_FILE: &str = "atala.db";
+pub const SCHEMA_VERSION: i64 = 1;
+
+const SCHEMA_V1: &str = "
+CREATE TABLE snapshots (
+    id            INTEGER PRIMARY KEY,
+    created_at    INTEGER NOT NULL,
+    atala_version TEXT    NOT NULL,
+    kernel        TEXT    NOT NULL,
+    is_baseline   INTEGER NOT NULL DEFAULT 0 CHECK (is_baseline IN (0, 1))
+);
+CREATE UNIQUE INDEX snapshots_one_baseline ON snapshots(is_baseline) WHERE is_baseline = 1;
+CREATE TABLE source_status (
+    snapshot_id  INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+    source       TEXT    NOT NULL,
+    coverage     TEXT    NOT NULL,
+    detail       TEXT,
+    record_count INTEGER NOT NULL,
+    PRIMARY KEY (snapshot_id, source)
+);
+CREATE TABLE records (
+    snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+    source      TEXT    NOT NULL,
+    key         TEXT    NOT NULL,
+    data        TEXT    NOT NULL
+);
+CREATE INDEX records_by_snapshot ON records(snapshot_id, source, key);
+";
+
+#[derive(Debug)]
+pub enum StorageError {
+    Io {
+        path: PathBuf,
+        error: std::io::Error,
+    },
+    Insecure(String),
+    Sqlite(rusqlite::Error),
+    Schema(String),
+    Full {
+        size_mb: u64,
+        max_mb: u32,
+    },
+    Serialize(serde_json::Error),
+}
+
+impl std::fmt::Display for StorageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io { path, error } => write!(f, "{}: {error}", path.display()),
+            Self::Insecure(m) | Self::Schema(m) => f.write_str(m),
+            Self::Sqlite(e) => write!(f, "database error: {e}"),
+            Self::Full { size_mb, max_mb } => write!(
+                f,
+                "database is {size_mb} MB, at or above retention.max_database_mb = {max_mb}; \
+                 not writing (raise the limit or delete old snapshots)"
+            ),
+            Self::Serialize(e) => write!(f, "cannot serialize record: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for StorageError {}
+
+impl From<rusqlite::Error> for StorageError {
+    fn from(e: rusqlite::Error) -> Self {
+        Self::Sqlite(e)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SnapshotInfo {
+    pub id: i64,
+    pub created_at: String,
+    pub created_at_unix: u64,
+    pub atala_version: String,
+    pub kernel: String,
+    pub is_baseline: bool,
+    pub record_count: u64,
+}
+
+/// Whether a new snapshot should become the baseline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Baseline {
+    /// Only if no baseline exists yet.
+    IfMissing,
+    /// Replace the current baseline.
+    Replace,
+}
+
+pub struct Store {
+    conn: Connection,
+    path: PathBuf,
+}
+
+fn io_err(path: &Path) -> impl FnOnce(std::io::Error) -> StorageError + '_ {
+    move |error| StorageError::Io {
+        path: path.to_owned(),
+        error,
+    }
+}
+
+impl Store {
+    pub fn db_path(state_dir: &Path) -> PathBuf {
+        state_dir.join(DB_FILE)
+    }
+
+    /// Open (creating if needed) the database in `state_dir`.
+    pub fn open(state_dir: &Path) -> Result<Store, StorageError> {
+        DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(state_dir)
+            .map_err(io_err(state_dir))?;
+        let dir_mode = std::fs::metadata(state_dir)
+            .map_err(io_err(state_dir))?
+            .permissions()
+            .mode();
+        if dir_mode & 0o077 != 0 {
+            return Err(StorageError::Insecure(format!(
+                "state directory {} is accessible by other users (mode {:o}); refusing to store \
+                 inventory there (run: chmod 700 {})",
+                state_dir.display(),
+                dir_mode & 0o7777,
+                state_dir.display()
+            )));
+        }
+
+        let path = Self::db_path(state_dir);
+        if !path.exists() {
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+                .map_err(io_err(&path))?;
+        }
+        let meta = std::fs::metadata(&path).map_err(io_err(&path))?;
+        if meta.permissions().mode() & 0o077 != 0 {
+            // Atala's own file: tighten instead of failing.
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                .map_err(io_err(&path))?;
+        }
+
+        let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        let store = Store { conn, path };
+        store.migrate()?;
+        let mode: String = store
+            .conn
+            .query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            return Err(StorageError::Schema(format!(
+                "cannot enable WAL journal (got {mode})"
+            )));
+        }
+        store
+            .conn
+            .execute_batch("PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON;")?;
+        Ok(store)
+    }
+
+    /// Open an existing database read-only. `Ok(None)` if it does not exist.
+    pub fn open_read_only(state_dir: &Path) -> Result<Option<Store>, StorageError> {
+        let path = Self::db_path(state_dir);
+        if !path.exists() {
+            return Ok(None);
+        }
+        let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        let store = Store { conn, path };
+        let version = store.user_version()?;
+        if version != SCHEMA_VERSION {
+            return Err(StorageError::Schema(format!(
+                "database schema version {version}, expected {SCHEMA_VERSION}"
+            )));
+        }
+        Ok(Some(store))
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn user_version(&self) -> Result<i64, StorageError> {
+        Ok(self
+            .conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))?)
+    }
+
+    fn migrate(&self) -> Result<(), StorageError> {
+        match self.user_version()? {
+            0 => {
+                // auto_vacuum must be set before the first table is created.
+                self.conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")?;
+                self.conn.execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V1} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
+                ))?;
+                Ok(())
+            }
+            SCHEMA_VERSION => Ok(()),
+            v => Err(StorageError::Schema(format!(
+                "database schema version {v} is newer than this version of atala supports \
+                 ({SCHEMA_VERSION})"
+            ))),
+        }
+    }
+
+    /// Current database size in bytes.
+    pub fn size_bytes(&self) -> Result<u64, StorageError> {
+        let pages: i64 = self.conn.query_row("PRAGMA page_count", [], |r| r.get(0))?;
+        let size: i64 = self.conn.query_row("PRAGMA page_size", [], |r| r.get(0))?;
+        Ok((pages.max(0) as u64) * (size.max(0) as u64))
+    }
+
+    /// `PRAGMA quick_check` result ("ok" when healthy).
+    pub fn quick_check(&self) -> Result<String, StorageError> {
+        Ok(self
+            .conn
+            .query_row("PRAGMA quick_check", [], |r| r.get(0))?)
+    }
+
+    /// Store an inventory as a new snapshot.
+    pub fn save_snapshot(
+        &mut self,
+        inventory: &Inventory,
+        baseline: Baseline,
+        max_database_mb: u32,
+    ) -> Result<SnapshotInfo, StorageError> {
+        let size_mb = self.size_bytes()? / (1024 * 1024);
+        if size_mb >= u64::from(max_database_mb) {
+            return Err(StorageError::Full {
+                size_mb,
+                max_mb: max_database_mb,
+            });
+        }
+        let records = inventory
+            .stored_records()
+            .map_err(StorageError::Serialize)?;
+
+        let tx = self.conn.transaction()?;
+        let has_baseline: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM snapshots WHERE is_baseline = 1)",
+            [],
+            |r| r.get(0),
+        )?;
+        let is_baseline = baseline == Baseline::Replace || !has_baseline;
+        if is_baseline {
+            tx.execute(
+                "UPDATE snapshots SET is_baseline = 0 WHERE is_baseline = 1",
+                [],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO snapshots (created_at, atala_version, kernel, is_baseline) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                inventory.collected_at_unix as i64,
+                inventory.atala_version,
+                inventory.kernel,
+                is_baseline
+            ],
+        )?;
+        let id = tx.last_insert_rowid();
+        {
+            let mut status = tx.prepare(
+                "INSERT INTO source_status (snapshot_id, source, coverage, detail, record_count) \
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )?;
+            for s in inventory.summaries() {
+                status.execute(params![
+                    id,
+                    s.source.name(),
+                    s.coverage.label(),
+                    s.coverage.reason(),
+                    s.records as i64
+                ])?;
+            }
+            let mut insert = tx.prepare(
+                "INSERT INTO records (snapshot_id, source, key, data) VALUES (?1, ?2, ?3, ?4)",
+            )?;
+            for r in &records {
+                insert.execute(params![id, r.source.name(), r.key, r.data])?;
+            }
+        }
+        tx.commit()?;
+
+        Ok(SnapshotInfo {
+            id,
+            created_at: inventory.collected_at.clone(),
+            created_at_unix: inventory.collected_at_unix,
+            atala_version: inventory.atala_version.to_owned(),
+            kernel: inventory.kernel.clone(),
+            is_baseline,
+            record_count: records.len() as u64,
+        })
+    }
+
+    /// All snapshots, oldest first.
+    pub fn list_snapshots(&self) -> Result<Vec<SnapshotInfo>, StorageError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.id, s.created_at, s.atala_version, s.kernel, s.is_baseline, \
+                    (SELECT COUNT(*) FROM records r WHERE r.snapshot_id = s.id) \
+             FROM snapshots s ORDER BY s.id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let created: i64 = r.get(1)?;
+            let created = created.max(0) as u64;
+            Ok(SnapshotInfo {
+                id: r.get(0)?,
+                created_at: crate::time::rfc3339_utc(created),
+                created_at_unix: created,
+                atala_version: r.get(2)?,
+                kernel: r.get(3)?,
+                is_baseline: r.get(4)?,
+                record_count: r.get::<_, i64>(5)?.max(0) as u64,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Delete all but the newest `keep` non-baseline snapshots. Returns the
+    /// number of deleted snapshots.
+    pub fn prune(&mut self, keep: u32) -> Result<usize, StorageError> {
+        let deleted = self.conn.execute(
+            "DELETE FROM snapshots WHERE is_baseline = 0 AND id NOT IN \
+             (SELECT id FROM snapshots WHERE is_baseline = 0 ORDER BY id DESC LIMIT ?1)",
+            params![i64::from(keep)],
+        )?;
+        if deleted > 0 {
+            self.conn.execute_batch("PRAGMA incremental_vacuum;")?;
+        }
+        Ok(deleted)
+    }
+
+    /// Number of records per source in a snapshot (for tests and diagnostics).
+    pub fn record_count(&self, snapshot_id: i64, source: &str) -> Result<u64, StorageError> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM records WHERE snapshot_id = ?1 AND source = ?2",
+            params![snapshot_id, source],
+            |r| r.get(0),
+        )?;
+        Ok(n.max(0) as u64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::inventory::{self, Source};
+    use crate::platform::HostPaths;
+    use crate::testutil::TempDir;
+
+    fn fixture_inventory(tmp: &TempDir) -> Inventory {
+        tmp.write(
+            "/etc/passwd",
+            "root:x:0:0:root:/root:/bin/bash\nu:x:1000:1000::/home/u:/bin/sh\n",
+        );
+        tmp.write("/etc/group", "root:x:0:\n");
+        let paths = HostPaths::fixture(tmp.path().join(""), None);
+        inventory::collect(&paths, &Config::default(), &[Source::Users, Source::Groups])
+    }
+
+    #[test]
+    fn creates_private_files_and_first_snapshot_is_baseline() {
+        let tmp = TempDir::new("store");
+        let inv = fixture_inventory(&tmp);
+        let state = tmp.path().join("state/atala");
+        let mut store = Store::open(&state).unwrap();
+
+        let dir_mode = std::fs::metadata(&state).unwrap().permissions().mode() & 0o777;
+        let db_mode = std::fs::metadata(store.path())
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(dir_mode, 0o700);
+        assert_eq!(db_mode, 0o600);
+
+        let first = store.save_snapshot(&inv, Baseline::IfMissing, 256).unwrap();
+        let second = store.save_snapshot(&inv, Baseline::IfMissing, 256).unwrap();
+        assert!(first.is_baseline);
+        assert!(!second.is_baseline);
+        assert_eq!(first.record_count, 3);
+        assert_eq!(store.record_count(second.id, "users").unwrap(), 2);
+
+        let third = store.save_snapshot(&inv, Baseline::Replace, 256).unwrap();
+        let list = store.list_snapshots().unwrap();
+        assert_eq!(list.iter().filter(|s| s.is_baseline).count(), 1);
+        assert!(list.iter().find(|s| s.id == third.id).unwrap().is_baseline);
+        assert_eq!(store.quick_check().unwrap(), "ok");
+    }
+
+    #[test]
+    fn prune_keeps_baseline_and_newest() {
+        let tmp = TempDir::new("store-prune");
+        let inv = fixture_inventory(&tmp);
+        let mut store = Store::open(&tmp.path().join("s")).unwrap();
+        let ids: Vec<i64> = (0..5)
+            .map(|_| {
+                store
+                    .save_snapshot(&inv, Baseline::IfMissing, 256)
+                    .unwrap()
+                    .id
+            })
+            .collect();
+        assert_eq!(store.prune(2).unwrap(), 2);
+        let left: Vec<i64> = store
+            .list_snapshots()
+            .unwrap()
+            .iter()
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(left, vec![ids[0], ids[3], ids[4]]);
+        assert_eq!(
+            store.record_count(ids[1], "users").unwrap(),
+            0,
+            "records cascade"
+        );
+    }
+
+    #[test]
+    fn refuses_shared_state_dir_and_newer_schema() {
+        let tmp = TempDir::new("store-insecure");
+        let dir = tmp.path().join("shared");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(matches!(Store::open(&dir), Err(StorageError::Insecure(_))));
+
+        let ok = tmp.path().join("ok");
+        drop(Store::open(&ok).unwrap());
+        let conn = Connection::open(Store::db_path(&ok)).unwrap();
+        conn.execute_batch("PRAGMA user_version = 99;").unwrap();
+        drop(conn);
+        assert!(matches!(Store::open(&ok), Err(StorageError::Schema(_))));
+    }
+
+    #[test]
+    fn size_cap_stops_writes() {
+        let tmp = TempDir::new("store-full");
+        let inv = fixture_inventory(&tmp);
+        let mut store = Store::open(&tmp.path().join("s")).unwrap();
+        assert!(matches!(
+            store.save_snapshot(&inv, Baseline::IfMissing, 0),
+            Err(StorageError::Full { .. })
+        ));
+    }
+
+    #[test]
+    fn read_only_open_of_missing_db_is_none() {
+        let tmp = TempDir::new("store-ro");
+        assert!(Store::open_read_only(tmp.path()).unwrap().is_none());
+    }
+}

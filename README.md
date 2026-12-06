@@ -11,9 +11,11 @@ and notify the user:
 Observe → Collect → Normalize → Analyze → Alert
 ```
 
-> **Project status: Phase 0 (repository foundation).**
-> Atala does **not** monitor anything yet. There is no sensor, no inventory,
-> no detection engine and no alerting. `atala status` says so explicitly.
+> **Project status: Phase 1 (read-only inventory).**
+> Atala can take an on-demand, read-only inventory of the host and store
+> snapshots locally. It does **not** monitor continuously yet: there is no
+> sensor, no detection engine and no alerting. `atala status` says so
+> explicitly.
 > Atala does not, and will never claim to, detect every threat or provide
 > complete protection.
 
@@ -38,8 +40,10 @@ Observe → Collect → Normalize → Analyze → Alert
 | Development automation (build, format, lint, tests, repo checks) | Implemented |
 | Evidence collection, SHA-256 manifests, benchmark sampling, reports | Implemented |
 | Disposable VM tooling (QEMU/KVM overlays, isolated command line) | Implemented |
-| `atala` CLI | `version`, `status`, `help` only |
-| Inventory, eBPF sensor, persistence monitoring, detection, alerts | Planned (Phases 1–5) |
+| On-demand inventory: processes, users, groups, systemd units, packages, sockets, sensitive files | Implemented (Phase 1) |
+| SQLite snapshots with baseline and retention | Implemented (Phase 1) |
+| `atala` CLI | `status`, `health`, `inventory`, `config validate`, `version`, `help` |
+| eBPF sensor, persistence monitoring, detection, alerts | Planned (Phases 2–5) |
 
 ## Quick start
 
@@ -55,7 +59,23 @@ make check       # format check, lint, tests and repository checks
 ./target/debug/atala status
 ```
 
-No target requires root, installs packages, or loads eBPF programs.
+Using the CLI (unprivileged; data needing privileges is reported as partial):
+
+```bash
+atala health                      # which capabilities work on this host
+atala inventory                   # coverage summary of every source
+atala inventory sockets files     # records of selected sources
+atala inventory --json            # full inventory as JSON
+atala inventory snapshot          # store a snapshot (first one = baseline)
+atala inventory snapshots         # list stored snapshots
+atala config validate             # check the configuration file
+```
+
+Snapshots are stored in `~/.local/state/atala/atala.db` (directory `0700`,
+file `0600`). Command-line arguments, environment variables, file contents
+and password data are never collected.
+
+No make target requires root, installs packages, or loads eBPF programs.
 
 ## Repository layout
 
@@ -64,7 +84,7 @@ No target requires root, installs packages, or loads eBPF programs.
 | [docs/](docs/) | Project documentation (overview → roadmap) |
 | [adr/](adr/README.md) | Architecture Decision Records |
 | [cmd/atala/](cmd/atala/) | `atala` CLI crate |
-| [internal/](internal/README.md) | Planned internal modules (documented, not yet built) |
+| [internal/](internal/README.md) | `atala-core` library: config, inventory, storage, health |
 | [sensor/](sensor/README.md) | Planned eBPF sensor |
 | [rules/](rules/README.md) | Planned detection rules and rule format |
 | [configs/](configs/atala.example.toml) | Example configuration |

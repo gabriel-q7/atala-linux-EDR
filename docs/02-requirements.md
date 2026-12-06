@@ -1,8 +1,8 @@
 # 2. Requirements
 
 Requirement IDs are stable and referenced by tests and ADRs. The **Phase**
-column is the roadmap phase expected to satisfy the requirement; every
-functional requirement below is **[Planned]** unless marked otherwise.
+column is the roadmap phase expected to satisfy the requirement. Functional
+requirements are **[Planned]** unless marked **[Implemented]**.
 
 ## 2.1 Functional requirements
 
@@ -10,13 +10,13 @@ functional requirement below is **[Planned]** unless marked otherwise.
 
 | ID | Requirement | Phase |
 |---|---|---|
-| FR-INV-1 | List running processes with PID, PPID, UID, executable path and start time. Command-line arguments are excluded by default. | 1 |
-| FR-INV-2 | List local users and groups from the account databases (no password hashes). | 1 |
-| FR-INV-3 | List system and user systemd units, their state and unit file paths. | 1 |
-| FR-INV-4 | List installed packages through the distribution package manager database, where supported. | 1 |
-| FR-INV-5 | List listening sockets and established connections (addresses, ports, owning process). | 1 |
-| FR-INV-6 | Record metadata (owner, mode, size, mtime, hash) of a configured list of security-sensitive files. | 1 |
-| FR-INV-7 | Store an initial baseline of inventory data. | 1 |
+| FR-INV-1 | List running processes with PID, PPID, UID, executable path and start time. Command-line arguments are excluded by default. || 1 — **[Implemented]** |
+| FR-INV-2 | List local users and groups from the account databases (no password hashes). || 1 — **[Implemented]** |
+| FR-INV-3 | List system and user systemd units, their state and unit file paths. || 1 — **[Implemented]** |
+| FR-INV-4 | List installed packages through the distribution package manager database, where supported. || 1 — **[Implemented]** |
+| FR-INV-5 | List listening sockets and established connections (addresses, ports, owning process). || 1 — **[Implemented]** |
+| FR-INV-6 | Record metadata (owner, mode, size, mtime, hash) of a configured list of security-sensitive files. || 1 — **[Implemented]** |
+| FR-INV-7 | Store an initial baseline of inventory data. || 1 — **[Implemented]** |
 
 ### Runtime events (Phase 2)
 
@@ -57,7 +57,7 @@ functional requirement below is **[Planned]** unless marked otherwise.
 | ID | Requirement | Phase |
 |---|---|---|
 | FR-CLI-1 | `atala version` and `atala status`. | 0 — **[Implemented]** |
-| FR-CLI-2 | `atala health`, `inventory`, `config validate`. | 1 |
+| FR-CLI-2 | `atala health`, `inventory`, `config validate`. | 1 — **[Implemented]** |
 | FR-CLI-3 | `atala events`. | 2 |
 | FR-CLI-4 | `atala alerts`, `alerts show <id>`, `rules list`. | 4 |
 | FR-CLI-5 | `atala diagnostics`. | 5 |
@@ -72,15 +72,15 @@ functional requirement below is **[Planned]** unless marked otherwise.
 | NFR-SEC-3 | IPC uses Unix domain sockets with peer-credential checks and a maximum message size. | [Proposed] (ADR 0003) |
 | NFR-SEC-4 | Event data is never interpreted as a command or passed to a shell. | Policy |
 | NFR-SEC-5 | No network-facing API. | Policy |
-| NFR-PRV-1 | Default configuration excludes command-line arguments, environment variables, process memory and file contents. | [Planned]; example config already reflects it |
+| NFR-PRV-1 | Default configuration excludes command-line arguments, environment variables, process memory and file contents. | [Implemented] for inventory; enabling them is rejected by config validation (tested) |
 | NFR-PRV-2 | No telemetry, no automatic upload. | Policy |
-| NFR-PRV-3 | Data retention is bounded and configurable. | [Planned] |
+| NFR-PRV-3 | Data retention is bounded and configurable. | [Implemented] for snapshots (`snapshots_keep`, `max_database_mb`) |
 | NFR-PERF-1 | Idle CPU below 1% of one core (target). | [Unvalidated] |
 | NFR-PERF-2 | Idle memory 50–100 MB total (target). | [Unvalidated] |
 | NFR-PERF-3 | Installation footprint below 500 MB (target). | [Unvalidated] |
 | NFR-PERF-4 | All queues bounded, with explicit backpressure and drop accounting. | [Proposed] |
-| NFR-REL-1 | Missing kernel features degrade gracefully and are reported, never silently ignored. | [Proposed]; host checks [Implemented] |
-| NFR-REL-2 | Configuration is validated before use; invalid config fails fast. | [Planned] |
+| NFR-REL-1 | Missing kernel features degrade gracefully and are reported, never silently ignored. | [Implemented] for inventory sources (per-source coverage); sensor [Proposed] |
+| NFR-REL-2 | Configuration is validated before use; invalid config fails fast. | [Implemented] |
 | NFR-OPS-1 | Structured logging; quiet by default in the background. | [Planned] |
 | NFR-OPS-2 | Builds are reproducible where practical; dependencies are locked (`Cargo.lock`). | [Implemented] (lockfile) |
 | NFR-QA-1 | Every test and benchmark run can produce a timestamped evidence directory with a SHA-256 manifest. | [Implemented] |

@@ -92,7 +92,7 @@ to Rust crates and modules is described in
 
 | Directory | Planned content |
 |---|---|
-| `cmd/atala` | CLI binary crate **[Implemented: stub]** |
+| `cmd/atala` | CLI binary crate **[Implemented]** |
 | `internal/events` | Event schema and normalization |
 | `internal/collector` | Bounded transport from the sensor |
 | `internal/inventory` | Read-only host inventory |
@@ -106,14 +106,23 @@ to Rust crates and modules is described in
 
 ## 3.6 What exists now [Implemented]
 
-- A Cargo workspace with one dependency-free crate, `cmd/atala`, providing
-  `version`, `status` and `help`.
+```text
+atala (CLI, invoking user) ──calls──▶ atala-core (library)
+                                       ├─ config     load + validate atala.toml
+                                       ├─ inventory  /proc, /etc, systemctl, package DBs
+                                       ├─ storage    SQLite (~/.local/state/atala/atala.db)
+                                       └─ health     capability checks
+```
+
+- No daemon, no sensor: inventory runs on demand (ADR 0005).
+- `atala-core` (`internal/`) holds all logic; `cmd/atala` parses arguments
+  and renders output (escaping untrusted strings).
 - Bash automation for discovery, build, quality checks, evidence and reports
   (see [automation/README.md](../automation/README.md)).
 
 ## 3.7 Open questions
 
-- Whether Phase 1 inventory needs a daemon or can be CLI-driven on demand.
+- When `atalad` is introduced (Phase 1 is CLI-only, ADR 0005).
 - Serialization format on the IPC channels (ADR 0003 leaves this open).
 - eBPF program language (Rust via aya-ebpf vs. C with CO-RE), see ADR 0002.
 - Whether file-integrity events use fanotify, eBPF LSM hooks or periodic

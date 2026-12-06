@@ -21,7 +21,7 @@ Observe → Collect → Normalize → Analyze → Alert
 
 | Stage | Meaning | Status |
 |---|---|---|
-| Observe | Kernel instrumentation (eBPF) and read-only host inspection | [Planned] Phases 1–2 |
+| Observe | Read-only host inspection [Implemented, on demand]; kernel instrumentation (eBPF) | [Planned] Phase 2 |
 | Collect | Bounded transport of observations to the analysis process | [Planned] Phase 2 |
 | Normalize | Convert raw observations into a versioned event schema | [Planned] Phase 2 |
 | Analyze | Deterministic rules, baselines and correlation | [Planned] Phase 4 |
@@ -59,7 +59,7 @@ Out of scope (now and by policy):
 8. Reproducible tests and evidence.
 9. Automation-first development.
 
-## 1.4 Current state (Phase 0)
+## 1.4 Current state (Phase 1)
 
 | Capability | Status |
 |---|---|
@@ -68,11 +68,13 @@ Out of scope (now and by policy):
 | Build, format, lint, test and repository-check automation | [Implemented] |
 | Evidence (metadata, manifests, diagnostics), benchmarks, reports | [Implemented] |
 | Disposable VM tooling | [Implemented] |
-| `atala version`, `atala status`, `atala help` | [Implemented] |
-| Any monitoring, detection or alerting | [Planned] |
+| On-demand read-only inventory (7 sources) with explicit coverage | [Implemented] |
+| SQLite snapshots, baseline, retention, size cap | [Implemented] |
+| `atala status`, `health`, `inventory`, `config validate`, `version`, `help` | [Implemented] |
+| Continuous monitoring, detection or alerting | [Planned] |
 
-`atala status` currently prints `Monitoring: INACTIVE`. That is accurate:
-Phase 0 provides engineering foundations only.
+`atala status` prints `Monitoring: INACTIVE`. That is accurate: inventory
+runs only when the user invokes it (ADR 0005).
 
 ## 1.5 Users and environment
 

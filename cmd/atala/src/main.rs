@@ -1,18 +1,29 @@
 //! `atala` command-line interface.
 //!
-//! Phase 0 scope: only `version`, `status` and `help` are implemented.
-//! Every other command from the documented CLI direction is recognized and
-//! reported as not implemented, with the roadmap phase that will deliver it.
-//! No command performs any monitoring, privileged operation or system change.
+//! Phase 1: `status`, `health`, `inventory` (live, snapshot, snapshots),
+//! `config validate`, `version`, `help`. Everything is read-only with respect
+//! to the system; the only writes are Atala's own database in its state
+//! directory (`inventory snapshot`).
 
 mod cli;
+mod commands;
+mod output;
 
 use std::io::Write;
 use std::process::ExitCode;
 
+use atala_core::platform::HostPaths;
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let outcome = cli::run(&args);
+    let outcome = match cli::parse(&args) {
+        Ok(invocation) => commands::run(&invocation, &HostPaths::live()),
+        Err(message) => commands::Outcome {
+            code: cli::exit::USAGE,
+            stdout: String::new(),
+            stderr: format!("atala: {message}\nRun 'atala help' for usage.\n"),
+        },
+    };
 
     // Write errors (e.g. a closed pipe) are not actionable for the user.
     if !outcome.stdout.is_empty() {

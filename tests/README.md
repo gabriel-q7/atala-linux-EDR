@@ -7,7 +7,8 @@ Test strategy: [docs/08-testing-strategy.md](../docs/08-testing-strategy.md).
 | Path | Content | Status |
 |---|---|---|
 | Rust `#[cfg(test)]` modules (e.g. `cmd/atala/src/cli.rs`) | Unit tests, next to the code | [Implemented] |
-| [integration/test-automation.sh](integration/test-automation.sh) | Behaviour tests of the automation scripts (TAP output) | [Implemented] |
+| `internal/src/**` `#[cfg(test)]` | Collector parsers, fixture `/proc` and `/etc` trees, config, storage | [Implemented] |
+| [integration/test-automation.sh](integration/test-automation.sh) | Behaviour tests of the automation scripts and end-to-end tests of the `atala` CLI with isolated `XDG_*` state (TAP output) | [Implemented] |
 | `unit/` | Cross-crate unit test helpers, if ever needed | [Planned] |
 | `integration/` (VM) | Sensor/daemon integration in KVM guests | [Planned] Phase 2 |
 | `e2e/` | Install → synthetic activity → alert | [Planned] Phase 4–5 |

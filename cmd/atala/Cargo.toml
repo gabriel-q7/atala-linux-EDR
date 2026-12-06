@@ -13,7 +13,11 @@ name = "atala"
 path = "src/main.rs"
 
 [dependencies]
-# Intentionally empty in Phase 0. Every dependency must be justified in a PR.
+# Every dependency must be justified in the pull request that adds it.
+atala-core = { path = "../../internal" }
+# JSON output for `--json`.
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
 
 [lints]
 workspace = true

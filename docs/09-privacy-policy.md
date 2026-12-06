@@ -2,8 +2,8 @@
 
 Atala monitors the computer of the person who installs it. That makes it a
 sensitive data collector by nature. This policy defines what it may and may
-not collect. Collection features are **[Planned]**; the policy applies from
-the first line of collection code.
+not collect. On-demand inventory is **[Implemented]** (Phase 1); runtime
+event collection is **[Planned]**. The policy applies to both.
 
 ## 9.1 Commitments
 
@@ -35,29 +35,35 @@ Command-line collection may become an **opt-in** setting later, with
 redaction of common secret patterns, a clear warning, and a short retention
 window. It is `false` in [configs/atala.example.toml](../configs/atala.example.toml).
 
-## 9.3 Collected (when implemented)
+## 9.3 Collected
 
 | Data | Purpose | Phase |
 |---|---|---|
-| Process metadata: PID, PPID, UID/GID, executable path, start/exit time | Process trees, exec-from-temp detection | 1–2 |
-| Account metadata: user/group names and IDs (no hashes) | New-account and privilege detection | 1 |
-| Service and autostart metadata | Persistence detection | 1, 3 |
-| Package names and versions | Integrity context | 1 |
-| Socket metadata: local/remote address, port, protocol, owning process | New listener / unusual connection detection | 1–2 |
-| File metadata and SHA-256 of configured sensitive files | Integrity checks | 1, 3 |
+| Process metadata: PID, PPID, UID, `comm` name, state, executable path, start time | Process trees, exec-from-temp detection | 1 **[Implemented]**; exit events 2 |
+| Account metadata: user/group names, IDs, home, shell, group members (no hashes, no GECOS/real names; `/etc/shadow` never read) | New-account and privilege detection | 1 **[Implemented]** |
+| systemd unit metadata: name, scope, unit-file state, load/active/sub state, unit file path (no descriptions) | Persistence detection | 1 **[Implemented]**; autostart 3 |
+| Package names and versions (pacman, dpkg, rpm) | Integrity context | 1 **[Implemented]** |
+| Socket metadata: protocol, local/remote address and port, state, UID, owning PID and process name when visible | New listener / unusual connection detection | 1 **[Implemented]** |
+| File metadata and SHA-256 of configured sensitive files (contents never stored) | Integrity checks | 1 **[Implemented]** |
 | Alerts with their evidence references | Explainability | 4 |
 
-## 9.4 Retention [Planned]
+## 9.4 Retention
 
 | Data | Default retention |
 |---|---|
-| Raw events | 7 days |
-| Alerts | 90 days |
-| Baseline | until reset by the user |
+| Inventory snapshots | newest 30 plus the baseline (`retention.snapshots_keep`) **[Implemented]** |
+| Database size | capped at 256 MB; new snapshots refused above it (`retention.max_database_mb`) **[Implemented]** |
+| Baseline | until replaced (`atala inventory snapshot --baseline`) or deleted by the user **[Implemented]** |
+| Raw events | 7 days [Planned] |
+| Alerts | 90 days [Planned] |
 | Diagnostics/evidence produced by automation | until deleted by the user (`results/`, git-ignored) |
 
-Retention is enforced by periodic deletion in `atalad`; the database is
-stored with `0600` permissions owned by the `atala` system user.
+Phase 1 storage: each user's own database at
+`~/.local/state/atala/atala.db` (or `$XDG_STATE_HOME/atala/`), directory
+`0700`, file `0600`; Atala refuses a state directory other users can access.
+Root uses `/var/lib/atala`. Delete all stored data with
+`rm -r ~/.local/state/atala`. In later phases retention will be enforced by
+`atalad` for the system-wide database.
 
 ## 9.5 Development automation
 

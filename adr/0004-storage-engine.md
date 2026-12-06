@@ -1,6 +1,7 @@
 # ADR 0004: Storage engine
 
-- Status: **Provisional**
+- Status: **Accepted** for Phase 1 inventory snapshots (implemented in
+  `internal/src/storage.rs`); event storage is still provisional
 - Date: 2026-12-06
 - Deciders: project maintainer
 
@@ -49,13 +50,23 @@ Usage rules:
   vacuum; database size cap with explicit "storage full" health status.
 - Database file `0600`, owned by the `atala` system user, under
   `/var/lib/atala/` (state directory) [Proposed].
-- Only `atalad` opens the database; the CLI goes through IPC.
+- Once `atalad` exists, only it opens the system database and the CLI goes
+  through IPC. In Phase 1 the CLI opens its own per-user database directly
+  (ADR 0005).
 - No SQL is ever constructed from event data by string concatenation;
   parameters are bound.
 
-Whether to use the system SQLite or `rusqlite`'s bundled build will be
-decided in Phase 1 (bundled is more reproducible; system gets distribution
-security updates).
+**Linking (decided in Phase 1):** the system `libsqlite3` is used by default,
+so SQLite security fixes arrive through distribution updates. The
+`atala-core` feature `bundled-sqlite` builds SQLite from rusqlite's bundled
+sources for reproducible or static builds (needs a C compiler).
+
+**Implemented schema (v1):** `snapshots`, `source_status` (coverage per
+source and snapshot) and `records` (`source`, stable `key`, JSON `data`).
+Records keyed by identity (e.g. `unit:system:sshd.service`) allow baseline
+comparison in later phases with a join on `(source, key)`. Migrations are
+driven by `PRAGMA user_version`; a newer schema than the binary supports is
+refused.
 
 ## Consequences
 
@@ -75,8 +86,10 @@ security updates).
 
 ## Validation still required
 
-1. Phase 1: measure insert throughput and database growth per day on the
-   development host with realistic inventory data.
+1. Database growth per snapshot. Observed once on the development host
+   (2026-12-06, release build, ~2,880 records per snapshot, WAL checkpointed):
+   about 585 KB per snapshot, so the default 30 snapshots + baseline stay near
+   18 MB, well under the 256 MB cap. A single host and run; repeat on other
+   hosts before treating it as typical.
 2. Phase 6: event storm test in a VM; confirm bounded memory and that drops
    are reported rather than writes blocking collection.
-3. Decide bundled vs. system SQLite.

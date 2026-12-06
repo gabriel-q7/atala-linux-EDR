@@ -296,6 +296,89 @@ test_vm_lifecycle() {
   fi
 }
 
+# --- atala CLI (end to end, unprivileged, isolated state) -----------------------------
+ATALA_BIN=""
+
+test_cli_build() {
+  ATALA_BIN_PATH="$("${AUTO}/development/build.sh" 2>/dev/null | tail -n 1)"
+  [[ -x "${ATALA_BIN_PATH}" ]]
+  printf '%s\n' "${ATALA_BIN_PATH}" >"${TMP}/atala-bin"
+}
+
+atala() {
+  [[ -n "${ATALA_BIN}" ]] || ATALA_BIN="$(cat "${TMP}/atala-bin")"
+  XDG_STATE_HOME="${TMP}/xdg-state" XDG_CONFIG_HOME="${TMP}/xdg-config" "${ATALA_BIN}" "$@"
+}
+
+test_cli_config_validate() {
+  local bad="${TMP}/bad.toml" rc=0
+  atala config validate --config "${ROOT}/configs/atala.example.toml" | grep -q 'valid'
+  printf '[privacy]\ncollect_environment = true\n' >"${bad}"
+  atala config validate --config "${bad}" >/dev/null 2>&1 || rc=$?
+  [[ "${rc}" -eq 1 ]] || {
+    echo "invalid config returned ${rc}"
+    return 1
+  }
+}
+
+test_cli_status_and_health() {
+  atala status | grep -q 'Monitoring:        INACTIVE'
+  atala status --json | jq -e '.monitoring == "inactive"' >/dev/null
+  atala health --json | jq -e '(.checks | map(select(.name == "kernel_sensor"))[0].status == "unavailable")
+    and (.overall != "ok")' >/dev/null
+}
+
+test_cli_usage_exit_codes() {
+  local rc=0
+  atala kill >/dev/null 2>&1 || rc=$?
+  [[ "${rc}" -eq 2 ]] || {
+    echo "unknown command returned ${rc}"
+    return 1
+  }
+  rc=0
+  atala alerts >/dev/null 2>&1 || rc=$?
+  [[ "${rc}" -eq 3 ]] || {
+    echo "planned command returned ${rc}"
+    return 1
+  }
+}
+
+test_cli_inventory_json() {
+  atala inventory --json | jq -e '.schema == "atala.inventory/v1"
+    and ([.processes, .users, .groups, .services, .packages, .sockets, .files]
+         | all(. != null and (.coverage.state | IN("complete", "partial", "unavailable"))))
+    and (.processes.records | length > 0)' >/dev/null
+}
+
+test_cli_inventory_excludes_command_lines() {
+  local token="ATALA_PRIVACY_PROBE_$$" pid
+  bash -c 'sleep 30; true' "${token}" &
+  pid=$!
+  sleep 0.2
+  # Precondition: the token really is in the probe's command line.
+  tr '\0' ' ' <"/proc/${pid}/cmdline" | grep -q "${token}"
+  if atala inventory processes --json | grep -q "${token}"; then
+    kill "${pid}" 2>/dev/null || true
+    echo "command-line token found in inventory output"
+    return 1
+  fi
+  atala inventory snapshot >/dev/null
+  kill "${pid}" 2>/dev/null || true
+  if grep -rqa "${token}" "${TMP}/xdg-state/atala"; then
+    echo "command-line token found in database files"
+    return 1
+  fi
+}
+
+test_cli_snapshots_private_and_baseline() {
+  local dir="${TMP}/xdg-state/atala"
+  atala inventory snapshot --json | jq -e '.snapshot.record_count > 0' >/dev/null
+  [[ "$(stat -c '%a' "${dir}")" == "700" ]]
+  [[ "$(stat -c '%a' "${dir}/atala.db")" == "600" ]]
+  atala inventory snapshots --json |
+    jq -e 'length >= 2 and (map(select(.is_baseline)) | length == 1) and (.[0].is_baseline)' >/dev/null
+}
+
 # --- repository checks -------------------------------------------------------------------
 test_check_repo() {
   "${AUTO}/development/check-repo.sh"
@@ -330,6 +413,17 @@ if have qemu-img; then
   t "test-vm.sh lifecycle: dry-run, create, no-overwrite, guarded revert, isolated command" test_vm_lifecycle
 else
   skip "test-vm.sh lifecycle" "qemu-img not installed"
+fi
+if have cargo; then
+  t "atala CLI builds" test_cli_build
+  t "atala config validate accepts the example and rejects invalid privacy settings" test_cli_config_validate
+  t "atala status/health report inactive monitoring honestly" test_cli_status_and_health
+  t "atala uses exit 2 for usage errors and 3 for planned commands" test_cli_usage_exit_codes
+  t "atala inventory --json reports every source with explicit coverage" test_cli_inventory_json
+  t "atala inventory never stores or prints command-line arguments" test_cli_inventory_excludes_command_lines
+  t "atala inventory snapshot stores private files and a single baseline" test_cli_snapshots_private_and_baseline
+else
+  skip "atala CLI end-to-end tests" "cargo not installed"
 fi
 t "check-repo.sh passes on the repository" test_check_repo
 t "lint.sh --shell-only passes" test_lint_shell_syntax

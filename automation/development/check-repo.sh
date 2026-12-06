@@ -65,7 +65,8 @@ REQUIRED=(
   docs/10-development-roadmap.md
   adr/README.md adr/0001-implementation-language.md adr/0002-ebpf-framework.md
   adr/0003-local-ipc.md adr/0004-storage-engine.md
-  cmd/atala/Cargo.toml cmd/atala/src/main.rs
+  cmd/atala/Cargo.toml cmd/atala/src/main.rs internal/Cargo.toml internal/src/lib.rs
+  adr/0005-on-demand-inventory.md
   internal/README.md sensor/README.md rules/README.md configs/atala.example.toml
   deployments/README.md automation/README.md tests/README.md
   compatibility/README.md compatibility/kernel-matrix.md compatibility/distribution-matrix.md

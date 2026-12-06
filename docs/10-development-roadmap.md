@@ -20,16 +20,20 @@ next phase starts.
 Exit criteria: see the Phase 0 acceptance criteria in the project brief;
 validation status is in the Phase 0 implementation report.
 
-## Phase 1 — Read-only inventory [Planned]
+## Phase 1 — Read-only inventory [Implemented]
 
 - Process, user/group, systemd service, installed package and network state
-  inventory.
-- Security-sensitive file metadata.
-- Initial baseline.
-- SQLite persistence (ADR 0004).
+  inventory, each with explicit coverage (complete / partial / unavailable).
+- Security-sensitive file metadata and SHA-256.
+- Initial baseline (first snapshot; `--baseline` replaces it).
+- SQLite persistence (ADR 0004), retention and size cap.
 - Configuration loading and validation (`atala config validate`).
-- CLI: `atala inventory`, `atala health`.
-- Spike: confirm whether inventory needs a daemon yet.
+- CLI: `atala inventory [SOURCE...|snapshot|snapshots]`, `atala health`.
+- Decision: no daemon in Phase 1 (ADR 0005).
+
+Not in Phase 1 (deliberately): baseline comparison/diff (Phase 3–4),
+periodic collection (Phase 3), Flatpak/Snap packages, NSS accounts beyond
+`/etc/passwd`, Unix domain sockets.
 
 ## Phase 2 — Runtime event collection [Planned]
 
@@ -89,9 +93,9 @@ validation status is in the Phase 0 implementation report.
 |---|---|---|
 | `atala version` | 0 | [Implemented] |
 | `atala status` | 0 | [Implemented] (reports inactive monitoring) |
-| `atala health` | 1 | [Planned] |
-| `atala inventory` | 1 | [Planned] |
-| `atala config validate` | 1 | [Planned] |
+| `atala health` | 1 | [Implemented] |
+| `atala inventory` (+ `snapshot`, `snapshots`) | 1 | [Implemented] |
+| `atala config validate` | 1 | [Implemented] |
 | `atala events` | 2 | [Planned] |
 | `atala alerts`, `atala alerts show <id>` | 4 | [Planned] |
 | `atala rules list` | 4 | [Planned] |

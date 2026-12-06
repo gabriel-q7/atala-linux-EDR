@@ -1,15 +1,23 @@
 # Atala Linux example configuration.
 #
-# STATUS: Phase 0. No Atala component reads this file yet. It documents the
-# intended configuration surface and its privacy-preserving defaults.
-# Copy to /etc/atala/atala.toml (planned location) when configuration support
-# lands in Phase 1. Unknown keys will be rejected.
+# STATUS: Phase 1. The `atala` CLI reads and validates this file; sections
+# for later phases ([sensor], [collector], [alerts], [ipc]) are validated
+# but not used yet.
+#
+# Lookup order (first file that exists wins; an invalid file is an error):
+#   1. --config PATH
+#   2. $XDG_CONFIG_HOME/atala/atala.toml (default ~/.config/atala/atala.toml)
+#   3. /etc/atala/atala.toml
+#   4. built-in defaults (identical to the values below)
+# Unknown keys are rejected. Check with: atala config validate
 
 [general]
 # Log level for background components: error | warn | info | debug
 log_level = "warn"
-# Directory for the SQLite database (owned by the "atala" system user).
-state_dir = "/var/lib/atala"
+# Directory for the SQLite database. Default when unset: /var/lib/atala for
+# root, otherwise $XDG_STATE_HOME/atala (~/.local/state/atala). Must not be
+# accessible by other users; Atala creates it with mode 0700.
+# state_dir = "/var/lib/atala"
 # Directory for Unix domain sockets (created by systemd RuntimeDirectory=).
 runtime_dir = "/run/atala"
 
@@ -24,8 +32,11 @@ collect_file_contents = false
 [retention]
 events_days = 7
 alerts_days = 90
-# Hard cap for the database; health turns "degraded" when reached.
+# Hard cap for the database; snapshots are refused and health turns
+# "degraded" when reached.
 max_database_mb = 256
+# Inventory snapshots to keep in addition to the baseline.
+snapshots_keep = 30
 
 [sensor]
 # eBPF sensor (Phase 2). If the kernel lacks required features, the sensor
@@ -55,9 +66,12 @@ sensitive_paths = [
   "/etc/sudoers",
   "/etc/ssh/sshd_config",
   "/etc/ld.so.preload",
+  "~/.ssh/authorized_keys",
 ]
-# Hash only these files, and only when metadata changed. No full-system hashing.
+# Hash only these files (contents are never stored). No full-system hashing.
 hash_sensitive_files = true
+# Files larger than this (bytes) are not hashed.
+max_hash_bytes = 16777216
 
 [alerts]
 # Optional desktop notifications through D-Bus (Phase 5).

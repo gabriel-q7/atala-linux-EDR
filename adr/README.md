@@ -22,10 +22,11 @@ style with sections required by `check-repo.sh`:
 | [0001](0001-implementation-language.md) | Implementation language strategy | Provisional |
 | [0002](0002-ebpf-framework.md) | eBPF framework | Provisional |
 | [0003](0003-local-ipc.md) | Local IPC mechanism | Provisional |
-| [0004](0004-storage-engine.md) | Storage engine | Provisional |
+| [0004](0004-storage-engine.md) | Storage engine | Accepted (Phase 1) |
+| [0005](0005-on-demand-inventory.md) | On-demand inventory without a daemon (Phase 1) | Accepted (Phase 1) |
 
-No technology listed here has been prototyped or benchmarked by this project
-yet. Statements about ecosystems reflect public documentation and general
+SQLite (ADR 0004) is implemented and tested in Phase 1. No other technology
+listed here has been prototyped or benchmarked by this project yet. Statements about ecosystems reflect public documentation and general
 engineering experience, not Atala measurements.
 
 ## Adding an ADR
