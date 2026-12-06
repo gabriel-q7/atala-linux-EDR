@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::cli::exit;
 use crate::commands::{Outcome, euid, open_store, to_json};
-use crate::output::{opt, sanitize, table};
+use crate::output::{Style, heading, opt, paint, sanitize, table};
 
 /// Most changes printed in full after one reconciliation.
 const MAX_PRINTED_CHANGES: usize = 200;
@@ -137,9 +137,12 @@ fn changes_table(changes: &[(String, &Change)]) -> String {
 
 fn render(info: &ScanInfo, changes: &[Change], pruned: usize, cfg: &LoadedConfig) -> String {
     let mut t = format!(
-        "Reconciliation #{}{} at {} ({} s): {} entries, {} changes\n\n",
-        info.id,
-        if info.is_initial { " (initial)" } else { "" },
+        "{} at {} ({} s): {} entries, {} changes\n\n",
+        heading(&format!(
+            "Reconciliation #{}{}",
+            info.id,
+            if info.is_initial { " (initial)" } else { "" }
+        )),
         info.started_at,
         info.duration_s,
         info.entries,
@@ -167,7 +170,11 @@ fn render(info: &ScanInfo, changes: &[Change], pruned: usize, cfg: &LoadedConfig
         t.push_str(&integrity_line(i));
     }
     for n in &info.notes {
-        t.push_str(&format!("Note: {}\n", sanitize(n)));
+        t.push_str(&format!(
+            "{} {}\n",
+            paint(Style::Yellow, "Note:"),
+            sanitize(n)
+        ));
     }
     if pruned > 0 {
         t.push_str(&format!(
@@ -182,7 +189,13 @@ fn render(info: &ScanInfo, changes: &[Change], pruned: usize, cfg: &LoadedConfig
              'atala reconcile' report what changed.\n",
         );
     } else if changes.is_empty() {
-        t.push_str("No changes since the previous reconciliation.\n");
+        t.push_str(&format!(
+            "{}\n",
+            paint(
+                Style::Green,
+                "No changes since the previous reconciliation."
+            )
+        ));
     } else {
         let shown: Vec<(String, &Change)> = changes
             .iter()

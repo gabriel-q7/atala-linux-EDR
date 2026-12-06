@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — CLI colour
+
+- Coloured terminal output: severities and scores by band, health and
+  status values, change kinds, integrity verdicts, coverage, score terms
+  and headings. Table alignment is unchanged.
+- Enabled only when stdout is a terminal; `NO_COLOR` disables it,
+  `CLICOLOR_FORCE` forces it, `TERM=dumb` and `--json` never use it.
+  Styles are added after sanitization, so collected strings still cannot
+  inject escape sequences. No new dependencies.
+- `atala rules test` prefixes each failing fixture with `FAIL`.
+
 ### Added — Phase 4: detection engine
 
 - Declarative TOML rule format (`rules/`, embedded in the binary): `all`,

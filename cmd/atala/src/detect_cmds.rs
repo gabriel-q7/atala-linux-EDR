@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::cli::exit;
 use crate::commands::{Outcome, euid, open_store, to_json};
-use crate::output::{sanitize, table};
+use crate::output::{Style, heading, paint, sanitize, severity, table};
 
 fn engine(paths: &HostPaths, cfg: &LoadedConfig) -> Result<Engine, String> {
     detect::load_engine(paths, &cfg.config)
@@ -80,8 +80,12 @@ fn alerts_table(alerts: &[AlertSummary], new: &[i64]) -> String {
 pub(crate) fn render_run(o: &RunOutcome, touched: &[AlertSummary]) -> String {
     let r = &o.committed.run;
     let mut t = format!(
-        "Detection run #{} ({} s): {} rules, {} facts, {} signals",
-        r.id, r.duration_s, r.rules, r.facts, r.signals
+        "{} ({} s): {} rules, {} facts, {} signals",
+        heading(&format!("Detection run #{}", r.id)),
+        r.duration_s,
+        r.rules,
+        r.facts,
+        r.signals
     );
     if r.suppressed > 0 {
         t.push_str(&format!(
@@ -89,12 +93,22 @@ pub(crate) fn render_run(o: &RunOutcome, touched: &[AlertSummary]) -> String {
             r.suppressed
         ));
     }
+    let new_alerts = format!("{} new alerts", r.alerts_new);
     t.push_str(&format!(
-        "; {} new alerts, {} updated\n",
-        r.alerts_new, r.alerts_updated
+        "; {}, {} updated\n",
+        if r.alerts_new > 0 {
+            paint(Style::BoldMagenta, &new_alerts)
+        } else {
+            new_alerts
+        },
+        r.alerts_updated
     ));
     for n in &r.notes {
-        t.push_str(&format!("Note: {}\n", sanitize(n)));
+        t.push_str(&format!(
+            "{} {}\n",
+            paint(Style::Yellow, "Note:"),
+            sanitize(n)
+        ));
     }
     if o.pruned_alerts > 0 {
         t.push_str(&format!(
@@ -105,7 +119,10 @@ pub(crate) fn render_run(o: &RunOutcome, touched: &[AlertSummary]) -> String {
     if !touched.is_empty() {
         t.push('\n');
         t.push_str(&alerts_table(touched, &o.committed.new_alerts));
-        t.push_str("\nExplain an alert: atala alerts show ID\n");
+        t.push_str(&format!(
+            "\n{}\n",
+            paint(Style::Dim, "Explain an alert: atala alerts show ID")
+        ));
     }
     t
 }
@@ -255,16 +272,17 @@ pub fn alert_show_cmd(
     let s = &a.summary;
     let r = &a.data.rule;
     let mut t = format!(
-        "Alert #{}: {}\n\n\
-         Severity:    {} (score {} of 100)\n\
-         Rule:        {} ({}{})\n\
-         Subject:     {}\n\
-         First seen:  {}\n\
-         Last seen:   {} ({} matches)\n\n",
-        s.id,
-        sanitize(&s.title),
-        s.severity,
+        "{}\n\n\
+         {}    {} (score {} of 100)\n\
+         {}        {} ({}{})\n\
+         {}     {}\n\
+         {}  {}\n\
+         {}   {} ({} matches)\n\n",
+        heading(&format!("Alert #{}: {}", s.id, sanitize(&s.title))),
+        heading("Severity:"),
+        severity(&s.severity),
         s.score,
+        heading("Rule:"),
         r.id,
         r.category.name(),
         if r.attack.is_empty() {
@@ -272,32 +290,44 @@ pub fn alert_show_cmd(
         } else {
             format!(", ATT&CK {}", r.attack.join(" "))
         },
+        heading("Subject:"),
         sanitize(&s.subject),
+        heading("First seen:"),
         s.first_seen,
+        heading("Last seen:"),
         s.last_seen,
         s.count
     );
-    t.push_str("What happened:\n");
+    t.push_str(&format!("{}\n", heading("What happened:")));
     t.push_str(&wrap(&r.description, "  "));
-    t.push_str("\nWhy it matters:\n");
+    t.push_str(&format!("\n{}\n", heading("Why it matters:")));
     t.push_str(&wrap(&r.rationale, "  "));
-    t.push_str("\nScore:\n");
+    t.push_str(&format!("\n{}\n", heading("Score:")));
     for term in &a.data.terms {
+        let value = format!("{:>+4}", term.value);
+        let value = match term.value {
+            v if v > 0 => paint(Style::Red, &value),
+            v if v < 0 => paint(Style::Green, &value),
+            _ => value,
+        };
         t.push_str(&format!(
-            "  {:>+4}  {:<17} {}\n",
-            term.value,
+            "  {value}  {:<17} {}\n",
             term.name,
             sanitize(&term.reason)
         ));
     }
-    t.push_str(&format!("  {:>4}  total (0 to 100)\n", s.score));
-    t.push_str("\nEvidence:\n");
+    t.push_str(&format!(
+        "  {}  total (0 to 100), {}\n",
+        heading(&format!("{:>4}", s.score)),
+        severity(&s.severity)
+    ));
+    t.push_str(&format!("\n{}\n", heading("Evidence:")));
     for e in &a.data.evidence {
         t.push_str(&format!(
-            "  {} {} [{}]\n    {}\n",
-            atala_core::time::rfc3339_utc(e.time),
-            e.reference,
-            e.rule_id,
+            "  {} {} {}\n    {}\n",
+            paint(Style::Dim, &atala_core::time::rfc3339_utc(e.time)),
+            paint(Style::Cyan, &e.reference),
+            paint(Style::Dim, &format!("[{}]", e.rule_id)),
             sanitize(&e.summary)
         ));
         t.push_str(&wrap(&fields_line(&e.fields), "    "));
@@ -309,15 +339,19 @@ pub fn alert_show_cmd(
             atala_core::detect_store::MAX_EVIDENCE
         ));
     }
-    t.push_str("\nCommon benign causes:\n");
+    t.push_str(&format!("\n{}\n", heading("Common benign causes:")));
     for fp in &r.false_positives {
         t.push_str(&wrap(&format!("- {fp}"), "  "));
     }
-    t.push_str(
-        "\nIf this is expected, add a [[detection.allow]] entry (rule, subject, reason) to\n\
-         the configuration; later matches are then scored 0 and raise no alert.\n\
-         Atala only reports: it has not blocked, deleted or changed anything.\n",
-    );
+    t.push_str(&format!(
+        "\n{}\n",
+        paint(
+            Style::Dim,
+            "If this is expected, add a [[detection.allow]] entry (rule, subject, reason) to\n\
+             the configuration; later matches are then scored 0 and raise no alert.\n\
+             Atala only reports: it has not blocked, deleted or changed anything."
+        )
+    ));
     Outcome::ok(t)
 }
 
@@ -447,9 +481,8 @@ pub fn rule_show_cmd(
     }
     let i = &r.info;
     let mut t = format!(
-        "{}: {}\n\nCategory: {}   Kind: {}   {}: {}{}\nFile:     {}\n",
-        i.id,
-        i.title,
+        "{}\n\nCategory: {}   Kind: {}   {}: {}{}\nFile:     {}\n",
+        heading(&format!("{}: {}", i.id, i.title)),
         i.category.name(),
         match i.kind {
             RuleKind::Signal => "signal",
@@ -470,13 +503,13 @@ pub fn rule_show_cmd(
     if !i.attack.is_empty() {
         t.push_str(&format!("ATT&CK:   {}\n", i.attack.join(" ")));
     }
-    t.push_str("\nWhat it detects:\n");
+    t.push_str(&format!("\n{}\n", heading("What it detects:")));
     t.push_str(&wrap(&i.description, "  "));
-    t.push_str("\nWhy it matters:\n");
+    t.push_str(&format!("\n{}\n", heading("Why it matters:")));
     t.push_str(&wrap(&i.rationale, "  "));
-    t.push_str("\nMatches:\n");
+    t.push_str(&format!("\n{}\n", heading("Matches:")));
     t.push_str(&rule_conditions(r));
-    t.push_str("\nCommon benign causes:\n");
+    t.push_str(&format!("\n{}\n", heading("Common benign causes:")));
     for fp in &i.false_positives {
         t.push_str(&wrap(&format!("- {fp}"), "  "));
     }
@@ -514,15 +547,19 @@ pub fn rules_test_cmd(
     }
     if failures.is_empty() {
         Outcome::ok(format!(
-            "{} rules, {tests} fixtures: all passed (synthetic fixtures only, not a detection rate)\n",
-            e.rules().len()
+            "{} rules, {tests} fixtures: {} (synthetic fixtures only, not a detection rate)\n",
+            e.rules().len(),
+            paint(Style::Green, "all passed")
         ))
     } else {
         let mut o = Outcome::fail(
             exit::FAILURE,
             format!("{} of {tests} fixtures failed", failures.len()),
         );
-        o.stdout = failures.join("\n") + "\n";
+        o.stdout = failures
+            .iter()
+            .map(|f| format!("{} {f}\n", paint(Style::Red, "FAIL")))
+            .collect();
         o
     }
 }

@@ -1,18 +1,18 @@
 # Graph Report - atala-linux-EDR  (2026-12-06)
 
 ## Corpus Check
-- 118 files · ~92,664 words
+- 118 files · ~93,807 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 35 file(s) not represented in the graph (top: .toml 32, (none) 3)
 - WARNING: 35 of 153 files seen (23%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
 
 ## Summary
-- 1750 nodes · 3734 edges · 107 communities (96 shown, 11 thin omitted)
-- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 137 edges (avg confidence: 0.82)
+- 1785 nodes · 3820 edges · 112 communities (103 shown, 9 thin omitted)
+- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 156 edges (avg confidence: 0.83)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `06b7e137`
+- Built from commit: `c6c5cb10`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -46,7 +46,7 @@
 - 8. Testing Strategy
 - detect_store.rs
 - internal/src/lib.rs
-- detect/mod.rs
+- Rule
 - Source
 - 4. Security Model
 - 7. Detection Strategy
@@ -96,11 +96,12 @@
 - validate-env.sh
 - collect-system-info.sh
 - check-dependencies.sh
-- Rule
+- builtin.rs
+- raw.rs
 - watch/mod.rs
 - scan.rs
 - integrity/mod.rs
-- ChangeKind
+- Entry
 - event.rs
 - config.rs
 - Category
@@ -108,30 +109,35 @@
 - Glob
 - Message
 - hashing.rs
-- FactSource
+- Store
 - protocol/src/lib.rs
 - RuleCategory
 - ADR 0009: Detection engine (Phase 4)
-- Detection
+- detect/mod.rs
 - 9. Privacy Policy
 - HashStatus
-- EventData
-- time.rs
-- CollectorError
+- normalize.rs
+- sample
+- IntegritySummary
 - measure-footprint.sh
 - locate
 - rules/
-- deployments/
+- targets.rs
+- Verdict
+- Algorithm
+- ADR 0007: Atomic Red Team as a source of test scenarios
+- 5. Linux Compatibility
+- .unavailable
 
 ## God Nodes (most connected - your core abstractions)
-1. `HostPaths` - 94 edges
+1. `HostPaths` - 93 edges
 2. `StorageError` - 69 edges
 3. `Store` - 36 edges
 4. `Category` - 35 edges
 5. `LoadedConfig` - 34 edges
 6. `Event` - 31 edges
-7. `Config` - 30 edges
-8. `Entry` - 30 edges
+7. `Entry` - 30 edges
+8. `Config` - 30 edges
 9. `Command` - 29 edges
 10. `Outcome` - 27 edges
 
@@ -140,26 +146,26 @@
   adr/0003-local-ipc.md → tests/integration/fake_sensor.py
 - `load()` --references--> `LiveFormats`  [INFERRED]
   sensor/rust/src/run.rs → internal/protocol/src/kernel.rs
-- `Command` --references--> `Source`  [EXTRACTED]
-  cmd/atala/src/cli.rs → internal/src/inventory/mod.rs
-- `Command` --references--> `Category`  [EXTRACTED]
-  cmd/atala/src/cli.rs → internal/src/watch/mod.rs
 - `section()` --references--> `Source`  [EXTRACTED]
+  cmd/atala/src/commands.rs → internal/src/inventory/mod.rs
+- `section()` --references--> `SourceReport`  [EXTRACTED]
+  cmd/atala/src/commands.rs → internal/src/inventory/mod.rs
+- `inventory_cmd()` --references--> `Source`  [EXTRACTED]
   cmd/atala/src/commands.rs → internal/src/inventory/mod.rs
 
 ## Import Cycles
-- 2-file cycle: `internal/src/inventory/mod.rs -> internal/src/inventory/network.rs -> internal/src/inventory/mod.rs`
-- 2-file cycle: `internal/src/inventory/mod.rs -> internal/src/inventory/services.rs -> internal/src/inventory/mod.rs`
-- 2-file cycle: `internal/src/inventory/mod.rs -> internal/src/inventory/packages.rs -> internal/src/inventory/mod.rs`
-- 2-file cycle: `internal/src/inventory/mod.rs -> internal/src/inventory/processes.rs -> internal/src/inventory/mod.rs`
-- 2-file cycle: `internal/src/watch/mod.rs -> internal/src/watch/scan.rs -> internal/src/watch/mod.rs`
-- 2-file cycle: `internal/src/watch/mod.rs -> internal/src/watch/sshkeys.rs -> internal/src/watch/mod.rs`
 - 2-file cycle: `cmd/atala/src/commands.rs -> cmd/atala/src/detect_cmds.rs -> cmd/atala/src/commands.rs`
 - 2-file cycle: `cmd/atala/src/commands.rs -> cmd/atala/src/watch_cmds.rs -> cmd/atala/src/commands.rs`
+- 2-file cycle: `internal/src/inventory/mod.rs -> internal/src/inventory/network.rs -> internal/src/inventory/mod.rs`
+- 2-file cycle: `internal/src/inventory/mod.rs -> internal/src/inventory/packages.rs -> internal/src/inventory/mod.rs`
+- 2-file cycle: `internal/src/inventory/mod.rs -> internal/src/inventory/processes.rs -> internal/src/inventory/mod.rs`
+- 2-file cycle: `internal/src/inventory/mod.rs -> internal/src/inventory/services.rs -> internal/src/inventory/mod.rs`
+- 2-file cycle: `internal/src/watch/mod.rs -> internal/src/watch/scan.rs -> internal/src/watch/mod.rs`
+- 2-file cycle: `internal/src/watch/mod.rs -> internal/src/watch/sshkeys.rs -> internal/src/watch/mod.rs`
+- 2-file cycle: `internal/src/inventory/accounts.rs -> internal/src/inventory/mod.rs -> internal/src/inventory/accounts.rs`
+- 2-file cycle: `internal/src/inventory/files.rs -> internal/src/inventory/mod.rs -> internal/src/inventory/files.rs`
 - 2-file cycle: `internal/src/detect/mod.rs -> internal/src/detect/rule.rs -> internal/src/detect/mod.rs`
 - 2-file cycle: `internal/src/detect/glob.rs -> internal/src/detect/mod.rs -> internal/src/detect/glob.rs`
-- 2-file cycle: `internal/src/inventory/files.rs -> internal/src/inventory/mod.rs -> internal/src/inventory/files.rs`
-- 2-file cycle: `internal/src/inventory/accounts.rs -> internal/src/inventory/mod.rs -> internal/src/inventory/accounts.rs`
 - 3-file cycle: `internal/src/detect/glob.rs -> internal/src/detect/mod.rs -> internal/src/detect/rule.rs -> internal/src/detect/glob.rs`
 - 3-file cycle: `cmd/atala/src/cli.rs -> internal/src/inventory/mod.rs -> internal/src/platform.rs -> cmd/atala/src/cli.rs`
 - 3-file cycle: `cmd/atala/src/cli.rs -> internal/src/config.rs -> internal/src/platform.rs -> cmd/atala/src/cli.rs`
@@ -167,36 +173,36 @@
 - 3-file cycle: `internal/src/integrity/mod.rs -> internal/src/watch/mod.rs -> internal/src/watch/scan.rs -> internal/src/integrity/mod.rs`
 - 3-file cycle: `internal/src/watch/mod.rs -> internal/src/watch/scan.rs -> internal/src/watch/targets.rs -> internal/src/watch/mod.rs`
 - 3-file cycle: `internal/src/watch/mod.rs -> internal/src/watch/scan.rs -> internal/src/watch/sshkeys.rs -> internal/src/watch/mod.rs`
-- 4-file cycle: `cmd/atala/src/cli.rs -> internal/src/inventory/mod.rs -> internal/src/config.rs -> internal/src/platform.rs -> cmd/atala/src/cli.rs`
+- 4-file cycle: `cmd/atala/src/cli.rs -> internal/src/watch/mod.rs -> internal/src/inventory/mod.rs -> internal/src/platform.rs -> cmd/atala/src/cli.rs`
 
-## Communities (107 total, 11 thin omitted)
+## Communities (112 total, 9 thin omitted)
 
 ### Community 0 - "HostPaths"
-Cohesion: 0.07
-Nodes (72): Invocation, atala_protocol_probe(), collect_cmd(), config_validate(), euid(), events_cmd(), health_cmd(), inventory_cmd() (+64 more)
+Cohesion: 0.05
+Nodes (94): Invocation, atala_protocol_probe(), collect_cmd(), config_validate(), euid(), events_cmd(), health_cmd(), inventory_cmd() (+86 more)
 
 ### Community 1 - "StorageError"
-Cohesion: 0.10
-Nodes (14): alert_summary(), json(), parse(), severity_rank(), Store, to_u64(), io_err(), StorageError (+6 more)
+Cohesion: 0.11
+Nodes (10): Store, to_u64(), io_err(), StorageError, Full, Insecure, Io, Schema (+2 more)
 
 ### Community 2 - "frame.rs"
-Cohesion: 0.14
-Nodes (17): decoder_survives_arbitrary_input(), FrameError, Closed, Empty, Io, Json, TooLarge, Truncated (+9 more)
+Cohesion: 0.15
+Nodes (16): decoder_survives_arbitrary_input(), FrameError, Closed, Empty, Io, Json, TooLarge, Truncated (+8 more)
 
 ### Community 3 - "common/src/lib.rs"
 Cohesion: 0.04
 Nodes (54): AF_INET, AF_INET6, AUX, BOOT_NS, CLOSE, COMM, COMM_LEN, DADDR (+46 more)
 
 ### Community 4 - "src/run.rs"
-Cohesion: 0.07
-Nodes (24): main(), args(), clock_offset(), connect(), connect_refuses_unexpected_peer_uid(), drop_privileges(), failed(), IDLE_SLEEP (+16 more)
+Cohesion: 0.06
+Nodes (28): colour_error_prefix(), main(), COLOR, color_wanted(), init_color(), args(), clock_offset(), connect() (+20 more)
 
 ### Community 5 - "test-automation.sh"
 Cohesion: 0.05
 Nodes (20): atala(), ATALA_QUIET, ATALA_RESULTS_DIR, ATALA_VM_DIR, have(), LC_ALL, test-automation.sh script, skip() (+12 more)
 
 ### Community 6 - "services.rs"
-Cohesion: 0.11
+Cohesion: 0.10
 Nodes (28): collect(), collect_scope(), fixture_is_reported_unavailable(), merge(), merge_combines_states_and_paths(), parse_unit_files(), parse_units(), parses_systemctl_outputs_and_ignores_irrelevant_units() (+20 more)
 
 ### Community 7 - "lib.sh"
@@ -208,28 +214,28 @@ Cohesion: 0.18
 Nodes (13): cfg(), collect(), FileRecord, FileStatus, Error, Missing, PermissionDenied, Present (+5 more)
 
 ### Community 9 - "ebpf/src/main.rs"
-Cohesion: 0.05
-Nodes (43): addr(), fork_then_exec_then_exit_tracks_parent(), lineage_table_is_bounded(), net_data(), network_transitions(), Normalizer, procfs_fallback_parses_stat_with_parens(), unknown_parent_without_procfs() (+35 more)
+Cohesion: 0.12
+Nodes (19): RawEvent, atala_exec(), atala_exit(), atala_fork(), atala_inet_state(), cfg(), CONFIG, count_drop() (+11 more)
 
 ### Community 10 - "mod.rs"
-Cohesion: 0.21
-Nodes (13): collect_groups(), collect_users(), Group, group_members_are_split(), is_skippable(), NSS_NOTE, parse_group(), parse_passwd() (+5 more)
+Cohesion: 0.17
+Nodes (18): collect_groups(), collect_users(), Group, group_members_are_split(), is_skippable(), NSS_NOTE, parse_group(), parse_passwd() (+10 more)
 
 ### Community 11 - "collector.rs"
-Cohesion: 0.19
-Nodes (20): ACCEPT_POLL, bind(), collect(), Setup, hello(), HELLO_TIMEOUT, invalid_events_are_counted_not_stored(), me() (+12 more)
+Cohesion: 0.12
+Nodes (23): Event, ACCEPT_POLL, bind(), collect(), frame_reason(), full_queue_drops_and_counts(), hello(), HELLO_TIMEOUT (+15 more)
 
 ### Community 12 - "storage.rs"
 Cohesion: 0.09
-Nodes (19): refuses_foreign_files_and_shared_dirs(), TempDir, Baseline, IfMissing, Replace, creates_private_files_and_first_snapshot_is_baseline(), DB_FILE, fixture_inventory() (+11 more)
+Nodes (18): TempDir, Baseline, IfMissing, Replace, creates_private_files_and_first_snapshot_is_baseline(), DB_FILE, fixture_inventory(), prune_keeps_baseline_and_newest() (+10 more)
 
 ### Community 13 - "platform.rs"
-Cohesion: 0.15
-Nodes (11): boot_time(), current_uids(), hidepid_is_parsed_from_proc_mount_only(), hidepid_restricts(), kernel_release(), MAX_COMMAND_OUTPUT, parse_hidepid(), proc_hidepid() (+3 more)
+Cohesion: 0.16
+Nodes (12): collect(), boot_time(), current_uids(), hidepid_is_parsed_from_proc_mount_only(), hidepid_restricts(), kernel_release(), MAX_COMMAND_OUTPUT, parse_hidepid() (+4 more)
 
 ### Community 14 - "event_store.rs"
-Cohesion: 0.17
-Nodes (9): DEFAULT_EVENT_LIMIT, event(), events_round_trip_filter_and_limit(), full_database_refuses_events(), sessions_record_counters_and_prune(), SessionStart, start(), Store (+1 more)
+Cohesion: 0.30
+Nodes (10): SensorStats, DEFAULT_EVENT_LIMIT, event(), events_round_trip_filter_and_limit(), full_database_refuses_events(), SessionCounters, SessionInfo, sessions_record_counters_and_prune() (+2 more)
 
 ### Community 15 - "kernel.rs"
 Cohesion: 0.16
@@ -240,12 +246,12 @@ Cohesion: 0.08
 Nodes (21): Generating reports, reports/, Atala Linux Benchmark Report, Interpretation and limitations, Measurements vs. targets, Protocol, Repetitions, 1. Summary (+13 more)
 
 ### Community 17 - "StorageError"
-Cohesion: 0.12
-Nodes (13): IntegrityJson, ReconcileJson, config(), json(), parse(), SCAN_COLUMNS, scan_info(), scan_row() (+5 more)
+Cohesion: 0.14
+Nodes (13): IntegrityJson, ChangeFilter, config(), json(), parse(), SCAN_COLUMNS, scan_info(), scan_row() (+5 more)
 
 ### Community 18 - "facts.rs"
-Cohesion: 0.13
-Nodes (22): baseline_differences_are_reported_once(), baseline_facts(), BASELINE_SOURCES, CHANGE_ATTRS, change_fact(), dir_name(), ev(), event_fact() (+14 more)
+Cohesion: 0.08
+Nodes (33): EventData, NetConnect, NetListen, ProcessExec, ProcessExit, baseline_differences_are_reported_once(), baseline_facts(), BASELINE_SOURCES (+25 more)
 
 ### Community 19 - "fake_sensor.py"
 Cohesion: 0.15
@@ -260,7 +266,7 @@ Cohesion: 0.05
 Nodes (50): basic_commands(), cmd(), Command, Alerts, AlertShow, Changes, ConfigValidate, Detect (+42 more)
 
 ### Community 23 - "tracefs.rs"
-Cohesion: 0.20
+Cohesion: 0.18
 Nodes (12): Fixture, Formats, LiveFormats, EXEC_FORMAT, Field, Format, format_path(), garbage_is_ignored() (+4 more)
 
 ### Community 24 - "packages.rs"
@@ -272,7 +278,7 @@ Cohesion: 0.27
 Nodes (13): Check, check(), CheckStatus, Degraded, Error, Ok, Unavailable, HealthReport (+5 more)
 
 ### Community 26 - "rust/src/main.rs"
-Cohesion: 0.18
+Cohesion: 0.14
 Nodes (10): EXIT_FAILURE, EXIT_UNSUPPORTED, EXIT_USAGE, main(), probe(), probe_plan(), probe_rendering_lists_blockers(), render_probe() (+2 more)
 
 ### Community 27 - "8. Testing Strategy"
@@ -280,16 +286,20 @@ Cohesion: 0.33
 Nodes (6): 8.1 Test levels, 8.2 Isolation rules, 8.3 VM workflow [Implemented: tooling], 8.4 Evidence conventions [Implemented], 8.5 Writing tests, 8. Testing Strategy
 
 ### Community 28 - "detect_store.rs"
-Cohesion: 0.12
-Nodes (19): exec(), gather_facts(), MAX_LINEAGE_EVENTS, Outcome, run(), runs_are_incremental_deduplicated_and_lineage_spans_runs(), SIGNAL_RETENTION_S, Alert (+11 more)
+Cohesion: 0.14
+Nodes (13): Outcome, Alert, ALERT_COLUMNS, Committed, Cursor, DEFAULT_ALERT_LIMIT, json(), MAX_EVIDENCE (+5 more)
 
-### Community 30 - "detect/mod.rs"
-Cohesion: 0.18
-Nodes (16): clamp(), correlate_rule(), correlation_pairs_signals_within_the_window_once(), disabled_rules_do_not_match(), exec(), Fact, fact(), matches() (+8 more)
+### Community 29 - "internal/src/lib.rs"
+Cohesion: 0.21
+Nodes (5): COUNTER, VERSION, civil_from_days(), formats_known_instants(), rfc3339_utc()
+
+### Community 30 - "Rule"
+Cohesion: 0.22
+Nodes (11): clamp(), correlate_rule(), Engine, Fact, load_engine(), matches(), run_rule_tests(), Signal (+3 more)
 
 ### Community 31 - "Source"
-Cohesion: 0.15
-Nodes (15): collect(), Inventory, serialize_records(), Source, .ALL, Files, Groups, Packages (+7 more)
+Cohesion: 0.18
+Nodes (9): Source, .ALL, Files, Groups, Packages, Processes, Services, Sockets (+1 more)
 
 ### Community 32 - "4. Security Model"
 Cohesion: 0.17
@@ -320,12 +330,12 @@ Cohesion: 0.22
 Nodes (8): ADR 0004: Storage engine, Consequences, Considered options, Context, Decision, Evaluation criteria, Risks, Validation still required
 
 ### Community 39 - "[Unreleased]"
-Cohesion: 0.18
-Nodes (10): Added — Phase 0: repository foundation, Added — Phase 1: read-only inventory, Added — Phase 2: runtime event collection, Added — Phase 3: persistence and integrity monitoring, Added — Phase 4: detection engine, Added — test scenarios, Changed, Changed — Phase 2 (+2 more)
+Cohesion: 0.17
+Nodes (11): Added — CLI colour, Added — Phase 0: repository foundation, Added — Phase 1: read-only inventory, Added — Phase 2: runtime event collection, Added — Phase 3: persistence and integrity monitoring, Added — Phase 4: detection engine, Added — test scenarios, Changed (+3 more)
 
 ### Community 40 - "05-linux-compatibility.md"
-Cohesion: 0.13
-Nodes (13): Distribution Matrix, Planned test distributions, Kernel Matrix, Planned test kernels (Phase 2), compatibility/, Rules, 5.1 Strategy, 5.2 Kernel baseline [Proposed] (+5 more)
+Cohesion: 0.25
+Nodes (6): Distribution Matrix, Planned test distributions, Kernel Matrix, Planned test kernels (Phase 2), compatibility/, Rules
 
 ### Community 41 - "Contributing to Atala Linux"
 Cohesion: 0.22
@@ -352,16 +362,16 @@ Cohesion: 0.25
 Nodes (8): ADR 0006: Sensor design for Phase 2, Consequences, Considered options, Context, Decision, Evaluation criteria, Risks, Validation still required
 
 ### Community 47 - "08-testing-strategy.md"
-Cohesion: 0.11
-Nodes (16): ADR 0007: Atomic Red Team as a source of test scenarios, Consequences, Considered options, Context, Decision, Evaluation criteria, Risks, Validation still required (+8 more)
+Cohesion: 0.15
+Nodes (11): require_disk(), test-vm.sh script, usage(), deployments/, systemd [Planned, Phase 7], virtualization [Implemented: tooling], results/, Conventions (+3 more)
 
 ### Community 48 - "measure-process.sh"
 Cohesion: 0.39
 Nodes (7): cpu_ticks(), page_rss_kb(), measure-process.sh script, TARGET_IDLE_CPU_PERCENT, TARGET_IDLE_RSS_MAX_MB, uptime_s(), usage()
 
 ### Community 49 - "rule.rs"
-Cohesion: 0.13
-Nodes (23): BASELINE_FIELDS, CHANGE_FIELDS, COMMON_FIELDS, compile(), compiles_a_valid_rule_and_expands_home(), ConditionSpec, correlation_rules_are_validated(), EVENT_FIELDS (+15 more)
+Cohesion: 0.10
+Nodes (30): FactSource, Baseline, Change, Event, BASELINE_FIELDS, CHANGE_FIELDS, COMMON_FIELDS, compile_conditions() (+22 more)
 
 ### Community 50 - "3. System Architecture"
 Cohesion: 0.25
@@ -372,8 +382,8 @@ Cohesion: 0.25
 Nodes (8): 6.1 Targets, 6.2 Design rules for staying lightweight [Proposed], 6.3 Measurement methodology [Implemented: tooling], 6.4 Reporting rules, 6. Performance Requirements, CPU and memory, Event throughput and loss [Planned, Phase 6], Footprint
 
 ### Community 52 - "Coverage"
-Cohesion: 0.25
-Nodes (5): Coverage, Complete, Partial, Unavailable, SourceReport<T>
+Cohesion: 0.40
+Nodes (3): Coverage, Complete, Partial
 
 ### Community 53 - "devtools.sh"
 Cohesion: 0.29
@@ -384,8 +394,8 @@ Cohesion: 0.29
 Nodes (7): 1.1 Purpose, 1.2 Scope, 1.3 Principles, 1.4 Current state (Phase 1), 1.5 Users and environment, 1.6 Naming, 1. Project Overview
 
 ### Community 55 - "serve"
-Cohesion: 0.19
-Nodes (8): Item, End, Event, Hello, reader(), serve(), Session, Shared
+Cohesion: 0.24
+Nodes (10): CollectorError, Setup, Storage, prune(), run(), serve(), Session, Settings (+2 more)
 
 ### Community 56 - "Atala Linux"
 Cohesion: 0.29
@@ -396,8 +406,8 @@ Cohesion: 0.67
 Nodes (5): record(), run_automation(), run_unit(), run-tests.sh script, usage()
 
 ### Community 58 - "pkgdb.rs"
-Cohesion: 0.10
-Nodes (29): Algorithm, Md5, Sha256, database_mtime(), DB_MARKERS, DbKind, Dpkg, Pacman (+21 more)
+Cohesion: 0.15
+Nodes (20): DB_MARKERS, DbKind, Dpkg, Pacman, detect(), Filter, load(), load_dpkg() (+12 more)
 
 ### Community 59 - "processes.rs"
 Cohesion: 0.18
@@ -455,37 +465,41 @@ Nodes (3): in_group(), check-virtualization.sh script, usage()
 Cohesion: 0.83
 Nodes (3): header(), generate-report.sh script, usage()
 
-### Community 80 - "Rule"
-Cohesion: 0.22
-Nodes (10): every_rule_file_is_embedded_and_named_after_its_id(), FILES, load(), rules!, Engine, engine(), every_builtin_rule_passes_its_fixtures(), load_engine() (+2 more)
+### Community 80 - "builtin.rs"
+Cohesion: 0.21
+Nodes (12): every_rule_file_is_embedded_and_named_after_its_id(), FILES, load(), rules!, every_builtin_rule_passes_its_fixtures(), compile(), compiles_a_valid_rule_and_expands_home(), correlation_rules_are_validated() (+4 more)
+
+### Community 81 - "raw.rs"
+Cohesion: 0.18
+Nodes (15): addr_at(), comm_stops_at_nul_even_without_terminator(), decode(), DecodeError, BadPathLen, Short, UnknownKind, encode() (+7 more)
 
 ### Community 82 - "watch/mod.rs"
-Cohesion: 0.19
-Nodes (21): added_or_removed(), aliased_locations_are_scanned_once(), Change, detects_added_removed_and_modified_files(), diff_group(), Entry, entry_limit_truncates_without_false_removals(), FieldChange (+13 more)
+Cohesion: 0.23
+Nodes (17): aliased_locations_are_scanned_once(), detects_added_removed_and_modified_files(), entry_limit_truncates_without_false_removals(), LIMITS, prev_map(), reconcile(), Reconciled, rescan() (+9 more)
 
 ### Community 83 - "scan.rs"
-Cohesion: 0.14
-Nodes (21): CacheEntry, IntegritySummary, TargetReport, TargetState, Error, Missing, PermissionDenied, Present (+13 more)
+Cohesion: 0.18
+Nodes (15): file_type_name(), TargetState, Error, Missing, PermissionDenied, Present, Truncated, Unavailable (+7 more)
 
 ### Community 84 - "integrity/mod.rs"
-Cohesion: 0.13
-Nodes (21): cfg(), Checker, dpkg_md5_and_unsupported_databases(), file_limit_marks_directory_truncated(), Integrity, IntegrityScan, ns(), pacman_fixture() (+13 more)
+Cohesion: 0.39
+Nodes (9): cfg(), dpkg_md5_and_unsupported_databases(), file_limit_marks_directory_truncated(), IntegrityScan, pacman_fixture(), pacman_verdicts_and_cache(), scan(), sha() (+1 more)
 
-### Community 85 - "ChangeKind"
-Cohesion: 0.25
-Nodes (6): ChangeKind, Added, CoverageLost, CoverageRestored, Modified, Removed
+### Community 85 - "Entry"
+Cohesion: 0.14
+Nodes (14): ReconcileJson, added_or_removed(), Change, ChangeKind, Added, CoverageLost, CoverageRestored, Modified (+6 more)
 
 ### Community 86 - "event.rs"
-Cohesion: 0.13
-Nodes (16): detail_formats_sockets(), Event, EVENT_SCHEMA, exec_event(), json_shape_is_stable(), KINDS, MAX_COMM_BYTES, MAX_PATH_BYTES (+8 more)
+Cohesion: 0.21
+Nodes (9): detail_formats_sockets(), EVENT_SCHEMA, exec_event(), json_shape_is_stable(), KINDS, MAX_COMM_BYTES, MAX_PATH_BYTES, sock() (+1 more)
 
 ### Community 87 - "config.rs"
 Cohesion: 0.05
 Nodes (43): Allow, check_range(), Collector, Config, ConfigError, Invalid, Io, Parse (+35 more)
 
 ### Community 88 - "Category"
-Cohesion: 0.11
-Nodes (22): Category, .ALL, Autostart, Cron, Executables, .PERSISTENCE, SensitiveConfig, ShellStartup (+14 more)
+Cohesion: 0.15
+Nodes (11): Category, .ALL, Autostart, Cron, Executables, .PERSISTENCE, SensitiveConfig, ShellStartup (+3 more)
 
 ### Community 89 - "sshkeys.rs"
 Cohesion: 0.23
@@ -496,16 +510,16 @@ Cohesion: 0.19
 Nodes (11): Glob, literal_and_wildcards(), m(), MAX_PATTERN_BYTES, rejects_bad_patterns_and_stays_fast(), Token, Any, Char (+3 more)
 
 ### Community 91 - "Message"
-Cohesion: 0.22
-Nodes (8): Message, Event, Goodbye, Hello, Stats, SensorStats, stats_round_trip(), SessionInfo
+Cohesion: 0.29
+Nodes (6): Message, Event, Goodbye, Hello, Stats, stats_round_trip()
 
 ### Community 92 - "hashing.rs"
 Cohesion: 0.24
 Nodes (8): digest_file(), HashError, Other, PermissionDenied, TooLarge, hex(), sha256_file(), sha256_md5_and_limits()
 
-### Community 93 - "FactSource"
-Cohesion: 0.19
-Nodes (14): FactSource, Baseline, Change, Event, compile_conditions(), Condition, expand(), fields_for() (+6 more)
+### Community 93 - "Store"
+Cohesion: 0.20
+Nodes (6): alert_summary(), parse(), run_info(), severity_rank(), Store, to_u64()
 
 ### Community 94 - "protocol/src/lib.rs"
 Cohesion: 0.31
@@ -519,9 +533,9 @@ Nodes (10): RuleCategory, .ALL, Baseline, Correlation, Filesystem, Integrity, Mo
 Cohesion: 0.25
 Nodes (8): ADR 0009: Detection engine (Phase 4), Consequences, Considered options, Context, Decision, Evaluation criteria, Risks, Validation still required
 
-### Community 97 - "Detection"
-Cohesion: 0.32
-Nodes (8): Detection, Evidence, Term, RuleInfo, RuleKind, Correlation, Signal, AlertData
+### Community 97 - "detect/mod.rs"
+Cohesion: 0.19
+Nodes (18): correlation_pairs_signals_within_the_window_once(), Detection, disabled_rules_do_not_match(), engine(), Evidence, exec(), fact(), MAX_PAIRS_PER_RULE (+10 more)
 
 ### Community 98 - "9. Privacy Policy"
 Cohesion: 0.33
@@ -531,13 +545,17 @@ Nodes (6): 9.1 Commitments, 9.2 Never collected by default, 9.3 Collected, 9.4 R
 Cohesion: 0.25
 Nodes (8): HashStatus, Computed, Disabled, Error, NotApplicable, NotRegularFile, PermissionDenied, TooLarge
 
-### Community 100 - "EventData"
-Cohesion: 0.33
-Nodes (5): EventData, NetConnect, NetListen, ProcessExec, ProcessExit
+### Community 100 - "normalize.rs"
+Cohesion: 0.14
+Nodes (7): ParentSource, Fork, Procfs, Unknown, Process, addr(), net_data()
 
-### Community 101 - "time.rs"
-Cohesion: 0.47
-Nodes (3): civil_from_days(), formats_known_instants(), rfc3339_utc()
+### Community 101 - "sample"
+Cohesion: 0.27
+Nodes (7): fork_then_exec_then_exit_tracks_parent(), lineage_table_is_bounded(), network_transitions(), Normalizer, procfs_fallback_parses_stat_with_parens(), unknown_parent_without_procfs(), sample()
+
+### Community 102 - "IntegritySummary"
+Cohesion: 0.26
+Nodes (7): CacheEntry, Checker, IntegritySummary, ns(), database_mtime(), Scan, scan()
 
 ### Community 103 - "measure-footprint.sh"
 Cohesion: 0.67
@@ -551,29 +569,45 @@ Nodes (4): locate(), Location, Readable, Unreadable
 Cohesion: 0.50
 Nodes (4): Fields, Requirements for every rule, Rule format, rules/
 
-### Community 106 - "deployments/"
-Cohesion: 0.67
-Nodes (3): deployments/, systemd [Planned, Phase 7], virtualization [Implemented: tooling]
+### Community 106 - "targets.rs"
+Cohesion: 0.31
+Nodes (10): BUILT_IN, catalogue(), catalogue_has_no_duplicates_and_adds_configured_paths(), D1, D2, F, Kind, Dir (+2 more)
+
+### Community 107 - "Verdict"
+Cohesion: 0.22
+Nodes (9): Integrity, Verdict, Missing, Modified, TooLarge, Unowned, Unreadable, Unverifiable (+1 more)
+
+### Community 108 - "Algorithm"
+Cohesion: 0.22
+Nodes (8): Algorithm, Md5, Sha256, Expected, Reference, File, Link, Owned
+
+### Community 109 - "ADR 0007: Atomic Red Team as a source of test scenarios"
+Cohesion: 0.25
+Nodes (8): ADR 0007: Atomic Red Team as a source of test scenarios, Consequences, Considered options, Context, Decision, Evaluation criteria, Risks, Validation still required
+
+### Community 110 - "5. Linux Compatibility"
+Cohesion: 0.29
+Nodes (7): 5.1 Strategy, 5.2 Kernel baseline [Proposed], 5.3 Feature dependencies, 5.4 Distribution concerns, 5.5 Development host findings (2026-12-06) [Implemented: discovered], 5.6 Compatibility testing, 5. Linux Compatibility
 
 ## Knowledge Gaps
-- **172 isolated node(s):** `Help`, `Version`, `Status`, `Health`, `Inventory` (+167 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 686 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **11 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **180 isolated node(s):** `Bold`, `Dim`, `Red`, `BoldRed`, `Green` (+175 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 702 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **9 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `HostPaths` connect `HostPaths` to `src/run.rs`, `services.rs`, `files.rs`, `mod.rs`, `storage.rs`, `platform.rs`, `Rule`, `StorageError`, `watch/mod.rs`, `scan.rs`, `integrity/mod.rs`, `network.rs`, `config.rs`, `packages.rs`, `health.rs`, `pkgdb.rs`, `processes.rs`, `Source`?**
-  _High betweenness centrality (0.084) - this node is a cross-community bridge._
-- **What connects `Help`, `Version`, `Status` to the rest of the system?**
-  _172 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Why does `HostPaths` connect `HostPaths` to `IntegritySummary`, `services.rs`, `files.rs`, `mod.rs`, `storage.rs`, `platform.rs`, `StorageError`, `watch/mod.rs`, `scan.rs`, `integrity/mod.rs`, `network.rs`, `config.rs`, `packages.rs`, `health.rs`, `pkgdb.rs`, `processes.rs`, `Rule`?**
+  _High betweenness centrality (0.101) - this node is a cross-community bridge._
+- **What connects `Bold`, `Dim`, `Red` to the rest of the system?**
+  _180 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `HostPaths` be split into smaller, more focused modules?**
-  _Cohesion score 0.07252998286693318 - nodes in this community are weakly interconnected._
-- **Why does `RawEvent` connect `ebpf/src/main.rs` to `common/src/lib.rs`?**
-  _High betweenness centrality (0.055) - this node is a cross-community bridge._
+  _Cohesion score 0.053904873752201994 - nodes in this community are weakly interconnected._
+- **Why does `StorageError` connect `StorageError` to `collector.rs`, `storage.rs`, `event_store.rs`, `StorageError`, `facts.rs`, `serve`, `detect_store.rs`, `Store`?**
+  _High betweenness centrality (0.050) - this node is a cross-community bridge._
 - **Should `StorageError` be split into smaller, more focused modules?**
-  _Cohesion score 0.1039136302294197 - nodes in this community are weakly interconnected._
-- **Why does `Config` connect `config.rs` to `HostPaths`, `ebpf/src/main.rs`, `storage.rs`, `kernel.rs`, `Rule`, `StorageError`, `scan.rs`, `cli.rs`, `detect_store.rs`, `Source`?**
-  _High betweenness centrality (0.053) - this node is a cross-community bridge._
-- **Should `frame.rs` be split into smaller, more focused modules?**
-  _Cohesion score 0.14130434782608695 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.10752688172043011 - nodes in this community are weakly interconnected._
+- **Why does `Config` connect `config.rs` to `HostPaths`, `IntegritySummary`, `ebpf/src/main.rs`, `mod.rs`, `storage.rs`, `platform.rs`, `kernel.rs`, `StorageError`, `facts.rs`, `scan.rs`, `cli.rs`, `Rule`?**
+  _High betweenness centrality (0.040) - this node is a cross-community bridge._
+- **Should `common/src/lib.rs` be split into smaller, more focused modules?**
+  _Cohesion score 0.03636363636363636 - nodes in this community are weakly interconnected._

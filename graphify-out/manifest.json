@@ -150,21 +150,21 @@
     "semantic_hash": ""
   },
   "cmd/atala/src/commands.rs": {
-    "mtime": 1796592823.5790207,
-    "seen": 1796593089.119173,
-    "ast_hash": "c0b1850f769d189a747af40d29c18d88",
+    "mtime": 1796598575.6928842,
+    "seen": 1796598713.2142303,
+    "ast_hash": "a7b5c7e52deb5701df65d43dd897073f",
     "semantic_hash": ""
   },
   "cmd/atala/src/main.rs": {
-    "mtime": 1796592680.8365936,
-    "seen": 1796593089.119176,
-    "ast_hash": "320d53f099d12d7b4e8217a841972a6d",
+    "mtime": 1796598503.6105523,
+    "seen": 1796598713.2142355,
+    "ast_hash": "6a01f8b3a5aeac1400fe7e46fd314068",
     "semantic_hash": ""
   },
   "cmd/atala/src/output.rs": {
-    "mtime": 1796522281.766412,
-    "seen": 1796575832.454881,
-    "ast_hash": "460a75819d8a4cf47ea05b77cd61f4b8",
+    "mtime": 1796598503.607219,
+    "seen": 1796598713.2142386,
+    "ast_hash": "792f97666b8ca5fdc55e5ea8105333fa",
     "semantic_hash": ""
   },
   "internal/Cargo.toml": {
@@ -378,15 +378,15 @@
     "semantic_hash": ""
   },
   "tests/integration/test-automation.sh": {
-    "mtime": 1796592802.6191535,
-    "seen": 1796593089.1192474,
-    "ast_hash": "991a74dc01fde3e882c6556a6720ee84",
+    "mtime": 1796593109.7338836,
+    "seen": 1796598713.2143862,
+    "ast_hash": "971744a33d8ff7b53566b12378bc8a05",
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1796593004.4612124,
-    "seen": 1796593089.1192486,
-    "ast_hash": "f182ae8562b67bfb7f21e61fe4148f6f",
+    "mtime": 1796598706.3712199,
+    "seen": 1796598713.2143888,
+    "ast_hash": "a79b7041cbbe5ce48d0c05593065eb04",
     "semantic_hash": ""
   },
   "CONTRIBUTING.md": {
@@ -396,9 +396,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796593004.457879,
-    "seen": 1796593089.1192513,
-    "ast_hash": "eefef741ce52df8966ccab4c98542016",
+    "mtime": 1796598706.3678868,
+    "seen": 1796598713.2143946,
+    "ast_hash": "aacd894fcca6ebff5379c76dcae3958f",
     "semantic_hash": ""
   },
   "adr/0001-implementation-language.md": {
@@ -594,9 +594,9 @@
     "semantic_hash": ""
   },
   "cmd/atala/src/watch_cmds.rs": {
-    "mtime": 1796592838.5789258,
-    "seen": 1796593089.1191788,
-    "ast_hash": "1a38ae3b6b5a88f3b2d32810033dc910",
+    "mtime": 1796598575.712884,
+    "seen": 1796598713.214242,
+    "ast_hash": "39f296884b0e9e111b703d830c8087e0",
     "semantic_hash": ""
   },
   "internal/src/hashing.rs": {
@@ -654,9 +654,9 @@
     "semantic_hash": ""
   },
   "cmd/atala/src/detect_cmds.rs": {
-    "mtime": 1796592823.582354,
-    "seen": 1796593089.1191745,
-    "ast_hash": "c7e58affb4116491b027876e46782220",
+    "mtime": 1796598575.6995506,
+    "seen": 1796598713.2142334,
+    "ast_hash": "c98db9c008431d35bf9109561053fdc0",
     "semantic_hash": ""
   },
   "internal/src/detect/builtin.rs": {

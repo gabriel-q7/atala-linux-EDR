@@ -14,7 +14,7 @@ use atala_core::storage::{Baseline, Store};
 use serde::Serialize;
 
 use crate::cli::{Command, Invocation, PHASE, VERSION, exit, help_text};
-use crate::output::{opt, sanitize, table};
+use crate::output::{Style, check_style, heading, opt, paint, sanitize, table};
 use crate::{detect_cmds, watch_cmds};
 
 /// What to print and how to exit.
@@ -265,26 +265,53 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
         "No runtime events are being recorded right now. Record them with\n\
          'atala events collect' plus atala-sensor; 'atala detect' evaluates them.\n"
     };
-    Outcome::ok(format!(
-        "Atala Linux {VERSION} - {PHASE}\n\
-         \n\
-         Monitoring:        {}\n\
-         Persistence:       {}\n\
-         Inventory:         available on demand ('atala inventory')\n\
-         Kernel sensor:     {}\n\
-         Detection engine:  {}\n\
-         Storage:           {}\n\
-         Configuration:     {}\n\
-         \n\
-         {footer}\
-         Atala detects and reports only; it does not block or repair anything.\n",
-        sanitize(&s.monitoring),
-        sanitize(&s.persistence),
-        sanitize(&s.kernel_sensor),
-        sanitize(&s.detection_engine),
-        sanitize(&s.storage),
-        sanitize(&s.configuration)
-    ))
+    let row = |label: &str, value: String| format!("{}{value}\n", heading(&format!("{label:<19}")));
+    let mut t = format!(
+        "{}\n\n",
+        heading(&format!("Atala Linux {VERSION} - {PHASE}"))
+    );
+    t.push_str(&row("Monitoring:", lead_word(&sanitize(&s.monitoring))));
+    t.push_str(&row("Persistence:", sanitize(&s.persistence)));
+    t.push_str(&row(
+        "Inventory:",
+        "available on demand ('atala inventory')".into(),
+    ));
+    t.push_str(&row(
+        "Kernel sensor:",
+        lead_word(&sanitize(&s.kernel_sensor)),
+    ));
+    t.push_str(&row("Detection engine:", sanitize(&s.detection_engine)));
+    t.push_str(&row("Storage:", sanitize(&s.storage)));
+    t.push_str(&row(
+        "Configuration:",
+        lead_word(&sanitize(&s.configuration)),
+    ));
+    t.push('\n');
+    t.push_str(footer);
+    t.push_str(&paint(
+        Style::Dim,
+        "Atala detects and reports only; it does not block or repair anything.",
+    ));
+    t.push('\n');
+    Outcome::ok(t)
+}
+
+/// Colour the leading status word of a `WORD: detail` status value
+/// (`ACTIVE`, `INACTIVE`, `INVALID`, or a health status such as `ok`).
+fn lead_word(value: &str) -> String {
+    let Some((word, rest)) = value.split_once(':') else {
+        return value.to_owned();
+    };
+    let style = match word {
+        "ACTIVE" => Some(Style::Green),
+        "INACTIVE" => Some(Style::Yellow),
+        "INVALID" => Some(Style::BoldRed),
+        w => check_style(w),
+    };
+    match style {
+        Some(st) => format!("{}:{rest}", paint(st, word)),
+        None => value.to_owned(),
+    }
 }
 
 fn atala_protocol_probe(paths: &HostPaths) -> atala_core::health::KernelCapabilities {
@@ -311,7 +338,12 @@ fn health_cmd(inv: &Invocation, paths: &HostPaths) -> Outcome {
             })
             .collect();
         let mut text = table(&["CHECK", "STATUS", "DETAIL"], &rows);
-        text.push_str(&format!("\nOverall: {}\n", report.overall.label()));
+        let overall = report.overall.label();
+        text.push_str(&format!(
+            "\n{} {}\n",
+            heading("Overall:"),
+            check_style(overall).map_or_else(|| overall.to_owned(), |st| paint(st, overall))
+        ));
         if report.overall != CheckStatus::Error {
             text.push_str("(degraded is expected while no sensor is connected)\n");
         }

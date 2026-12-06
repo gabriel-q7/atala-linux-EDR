@@ -85,6 +85,11 @@ atala inventory snapshots         # list stored snapshots
 atala config validate             # check the configuration file
 ```
 
+Output is coloured when stdout is a terminal: severities, check statuses,
+change kinds, verdicts and headings. Colour is never the only signal; the
+same words are printed. `NO_COLOR=1` turns it off, `CLICOLOR_FORCE=1` keeps
+it when piped, and `--json` is never coloured.
+
 Runtime events (Phase 2) are recorded while two processes run: the
 unprivileged collector and the root sensor, which drops to `nobody` after
 attaching. Building the sensor's eBPF object needs nightly Rust and
