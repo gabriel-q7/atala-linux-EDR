@@ -15,7 +15,7 @@ pub mod exit {
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const PHASE: &str = "Phase 4: detection engine";
+pub const PHASE: &str = "Phase 5: CLI and notifications";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
@@ -47,6 +47,10 @@ pub enum Command {
     },
     /// List sensor sessions and their drop counters.
     EventsSessions,
+    /// Show one event with its process context and the alerts citing it.
+    EventShow {
+        id: i64,
+    },
     /// Scan persistence locations and executables and record changes;
     /// repeatedly with `watch`.
     Reconcile {
@@ -69,6 +73,10 @@ pub enum Command {
     /// List alerts.
     Alerts {
         min_severity: Option<Severity>,
+        /// Rule id or prefix ending in `*`.
+        rule: Option<String>,
+        /// Only alerts with a match in the last this-many seconds.
+        since_s: Option<u64>,
         limit: u32,
     },
     /// Show one alert with its explanation and evidence.
@@ -83,6 +91,21 @@ pub enum Command {
     },
     /// Run the fixtures shipped with every rule.
     RulesTest,
+    /// Stop evaluating a rule (recorded in Atala's database).
+    RuleDisable {
+        id: String,
+        reason: Option<String>,
+    },
+    /// Undo `rules disable`.
+    RuleEnable {
+        id: String,
+    },
+    /// Show the desktop notification settings and whether a bus is there.
+    Notifications,
+    /// Send one test notification.
+    NotificationsTest,
+    /// Local troubleshooting report.
+    Diagnostics,
     NotImplemented {
         name: &'static str,
         phase: &'static str,
@@ -97,16 +120,55 @@ pub struct Invocation {
 }
 
 /// Commands from the CLI direction that are not implemented yet.
-pub const PLANNED: &[(&str, &str, &str)] =
-    &[("diagnostics", "Phase 5", "Collect local diagnostics")];
+/// Every command of the CLI direction is implemented; the mechanism stays
+/// for commands of later phases.
+pub const PLANNED: &[(&str, &str, &str)] = &[];
 
 fn parse_severity(v: &str) -> Option<Severity> {
-    match v {
-        "info" => Some(Severity::Info),
-        "low" => Some(Severity::Low),
-        "medium" => Some(Severity::Medium),
-        "high" => Some(Severity::High),
-        _ => None,
+    Severity::parse(v)
+}
+
+/// `90`, `90s`, `30m`, `24h`, `7d` → seconds (1 second to 365 days).
+fn parse_duration(v: &str) -> Option<u64> {
+    let (num, unit) = match v.char_indices().last()? {
+        (i, c) if c.is_ascii_alphabetic() => (&v[..i], c),
+        _ => (v, 's'),
+    };
+    let n: u64 = num.parse().ok()?;
+    let secs = n.checked_mul(match unit {
+        's' => 1,
+        'm' => 60,
+        'h' => 3_600,
+        'd' => 86_400,
+        _ => return None,
+    })?;
+    (1..=365 * 86_400).contains(&secs).then_some(secs)
+}
+
+/// Rule ids are `category.name`: lowercase letters, digits, `-`, `.`, and a
+/// trailing `*` where a prefix is allowed.
+fn check_rule_id(id: &str, prefix_ok: bool) -> Result<String, String> {
+    let body = if prefix_ok {
+        id.strip_suffix('*').unwrap_or(id)
+    } else {
+        id
+    };
+    let valid = id.len() <= 96
+        && body
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.' | '_'));
+    if valid && !id.is_empty() {
+        Ok(id.to_owned())
+    } else {
+        Err(format!(
+            "invalid rule id '{}' (expected category.name{})",
+            id.escape_default(),
+            if prefix_ok {
+                ", or a prefix ending in *"
+            } else {
+                ""
+            }
+        ))
     }
 }
 
@@ -127,6 +189,9 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let mut watch = false;
     let mut all = false;
     let mut severity = None;
+    let mut rule = None;
+    let mut since_s = None;
+    let mut reason = None;
     let number = |flag: &str, v: Option<&String>| -> Result<u64, String> {
         v.ok_or_else(|| format!("{flag} requires a value"))?
             .parse::<u64>()
@@ -158,6 +223,29 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
                 severity = Some(parse_severity(v).ok_or_else(|| {
                     format!("unknown severity '{v}' (severities: info, low, medium, high)")
                 })?);
+            }
+            "--rule" => {
+                let v = it.next().ok_or("--rule requires a value")?;
+                rule = Some(check_rule_id(v, true)?);
+            }
+            "--since" => {
+                let v = it.next().ok_or("--since requires a value")?;
+                since_s = Some(parse_duration(v).ok_or_else(|| {
+                    format!(
+                        "--since must be a duration such as 90s, 30m, 24h or 7d, not '{}'",
+                        v.escape_default()
+                    )
+                })?);
+            }
+            "--reason" => {
+                let v = it.next().ok_or("--reason requires a value")?;
+                if v.trim().is_empty() || v.len() > atala_core::rule_state::MAX_REASON_BYTES {
+                    return Err(format!(
+                        "--reason must be 1 to {} bytes",
+                        atala_core::rule_state::MAX_REASON_BYTES
+                    ));
+                }
+                reason = Some(v.clone());
             }
             "--interval" => {
                 let n = number("--interval", it.next())?;
@@ -253,6 +341,9 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
             duration,
         },
         ["events", "sessions"] => Command::EventsSessions,
+        ["events", "show", id] => Command::EventShow {
+            id: positive_id("event", id)?,
+        },
         ["reconcile"] => Command::Reconcile {
             full,
             watch,
@@ -267,14 +358,12 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         ["detect"] => Command::Detect,
         ["alerts"] => Command::Alerts {
             min_severity: severity,
+            rule: rule.clone(),
+            since_s,
             limit: limit.unwrap_or(0),
         },
         ["alerts", "show", id] => Command::AlertShow {
-            id: id
-                .parse::<i64>()
-                .ok()
-                .filter(|n| *n > 0)
-                .ok_or_else(|| format!("alert id must be a positive integer, not '{id}'"))?,
+            id: positive_id("alert", id)?,
         },
         ["rules"] | ["rules", "list"] => Command::RulesList,
         ["rules", "show", id] => {
@@ -286,17 +375,34 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
             }
         }
         ["rules", "test"] => Command::RulesTest,
+        ["rules", "disable", id] => Command::RuleDisable {
+            id: check_rule_id(id, false)?,
+            reason: reason.clone(),
+        },
+        ["rules", "enable", id] => Command::RuleEnable {
+            id: check_rule_id(id, false)?,
+        },
+        ["notifications"] | ["notifications", "status"] => Command::Notifications,
+        ["notifications", "test"] => Command::NotificationsTest,
+        ["diagnostics"] => Command::Diagnostics,
+        ["notifications", ..] => {
+            return Err("usage: atala notifications [status] | notifications test".into());
+        }
         ["alerts", ..] => {
             return Err(
-                "usage: atala alerts [--severity LEVEL] [--limit N] | alerts show ID".into(),
+                "usage: atala alerts [--severity LEVEL] [--rule ID] [--since DURATION] [--limit N] | alerts show ID"
+                    .into(),
             );
         }
         ["rules", ..] => {
-            return Err("usage: atala rules [list] | rules show ID | rules test".into());
+            return Err(
+                "usage: atala rules [list] | rules show ID | rules test | rules disable ID [--reason TEXT] | rules enable ID"
+                    .into(),
+            );
         }
         ["events", ..] => {
             return Err(
-                "usage: atala events [--kind KIND]... [--pid PID] [--limit N] | events collect | events sessions"
+                "usage: atala events [--kind KIND]... [--pid PID] [--limit N] | events show ID | events collect | events sessions"
                     .into(),
             );
         }
@@ -321,6 +427,12 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     }
     if severity.is_some() && !is_alerts {
         return Err("--severity is only valid with 'atala alerts'".into());
+    }
+    if (rule.is_some() || since_s.is_some()) && !is_alerts {
+        return Err("--rule and --since are only valid with 'atala alerts'".into());
+    }
+    if reason.is_some() && !matches!(command, Command::RuleDisable { .. }) {
+        return Err("--reason is only valid with 'atala rules disable'".into());
     }
     if !categories.is_empty() && !is_changes {
         return Err("--category is only valid with 'atala changes'".into());
@@ -373,6 +485,15 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     })
 }
 
+fn positive_id(what: &str, v: &str) -> Result<i64, String> {
+    v.parse::<i64>().ok().filter(|n| *n > 0).ok_or_else(|| {
+        format!(
+            "{what} id must be a positive integer, not '{}'",
+            v.escape_default()
+        )
+    })
+}
+
 pub fn help_text() -> String {
     let mut text = format!(
         "atala {VERSION} - Lightweight Personal Endpoint Detection and Response for Linux\n\
@@ -393,6 +514,7 @@ pub fn help_text() -> String {
          \x20 events collect [--sensor-uid UID] [--duration SECONDS]\n\
          \x20                              Receive events from atala-sensor (foreground)\n\
          \x20 events sessions              List sensor sessions and dropped-event counters\n\
+         \x20 events show ID               Show one event, its process and the alerts citing it\n\
          \x20 reconcile [--full]           Scan persistence locations and executables now and\n\
          \x20                              record what changed since the last scan\n\
          \x20 reconcile --watch [--interval SECONDS] [--duration SECONDS]\n\
@@ -404,24 +526,32 @@ pub fn help_text() -> String {
          \x20                              database (all executables with --all)\n\
          \x20 detect                       Evaluate detection rules on events, changes and\n\
          \x20                              snapshots recorded since the last run\n\
-         \x20 alerts [--severity LEVEL] [--limit N]\n\
+         \x20 alerts [--severity LEVEL] [--rule ID] [--since DURATION] [--limit N]\n\
          \x20                              List alerts (newest first); LEVEL is the minimum\n\
-         \x20                              severity: info, low, medium, high\n\
+         \x20                              severity: info, low, medium, high; ID may end in *;\n\
+         \x20                              DURATION such as 30m, 24h, 7d\n\
          \x20 alerts show ID               Explain one alert: rule, evidence, score terms\n\
          \x20 rules [list]                 List detection rules\n\
          \x20 rules show ID                Show one rule: what it matches and why\n\
          \x20 rules test                   Run the test fixtures shipped with every rule\n\
+         \x20 rules disable ID [--reason TEXT]\n\
+         \x20                              Stop evaluating a rule (stored in Atala's database)\n\
+         \x20 rules enable ID              Evaluate a rule disabled with 'rules disable' again\n\
+         \x20 notifications [status]       Show desktop notification settings\n\
+         \x20 notifications test           Send one test desktop notification\n\
+         \x20 diagnostics                  Troubleshooting report to review before sharing\n\
          \x20 config validate             Validate the configuration file\n\
          \x20 version                      Show the version\n\
-         \x20 help                         Show this help\n\
-         \n\
-         Planned commands (not implemented):\n",
+         \x20 help                         Show this help\n",
         Source::ALL.map(Source::name).join(", "),
         atala_core::event_kinds().join(", "),
         Category::ALL.map(Category::name).join(", ")
     );
-    for (name, phase, summary) in PLANNED {
-        text.push_str(&format!("  {name:<28} {summary} [{phase}]\n"));
+    if !PLANNED.is_empty() {
+        text.push_str("\nPlanned commands (not implemented):\n");
+        for (name, phase, summary) in PLANNED {
+            text.push_str(&format!("  {name:<28} {summary} [{phase}]\n"));
+        }
     }
     text.push_str(
         "\nOptions:\n  --json         Machine-readable output\n  --config PATH  Use this configuration file\n\
@@ -627,6 +757,8 @@ mod tests {
             cmd(&["alerts", "--severity", "medium", "--limit", "5"]),
             Command::Alerts {
                 min_severity: Some(Severity::Medium),
+                rule: None,
+                since_s: None,
                 limit: 5
             }
         );
@@ -646,6 +778,60 @@ mod tests {
         );
         assert!(p(&["rules", "edit"]).is_err());
         assert!(p(&["detect", "--limit", "3"]).is_err());
+    }
+
+    #[test]
+    fn phase5_commands_and_flags() {
+        assert_eq!(
+            cmd(&["events", "show", "12"]),
+            Command::EventShow { id: 12 }
+        );
+        assert!(p(&["events", "show", "-1"]).is_err());
+        assert_eq!(
+            cmd(&["alerts", "--rule", "persistence.*", "--since", "24h"]),
+            Command::Alerts {
+                min_severity: None,
+                rule: Some("persistence.*".into()),
+                since_s: Some(86_400),
+                limit: 0
+            }
+        );
+        assert!(p(&["alerts", "--since", "0"]).is_err());
+        assert!(p(&["alerts", "--since", "2w"]).is_err());
+        assert!(p(&["alerts", "--since", "400d"]).is_err());
+        assert!(p(&["alerts", "--rule", "Bad Rule"]).is_err());
+        assert!(p(&["events", "--rule", "x.y"]).is_err());
+        assert_eq!(
+            cmd(&[
+                "rules",
+                "disable",
+                "process.exec-from-temp",
+                "--reason",
+                "noisy"
+            ]),
+            Command::RuleDisable {
+                id: "process.exec-from-temp".into(),
+                reason: Some("noisy".into())
+            }
+        );
+        assert!(p(&["rules", "disable", "process.*"]).is_err());
+        assert!(p(&["rules", "disable", "x.y", "--reason", " "]).is_err());
+        assert!(p(&["rules", "enable", "x.y", "--reason", "r"]).is_err());
+        assert_eq!(
+            cmd(&["rules", "enable", "x.y"]),
+            Command::RuleEnable { id: "x.y".into() }
+        );
+        assert_eq!(cmd(&["notifications"]), Command::Notifications);
+        assert_eq!(cmd(&["notifications", "status"]), Command::Notifications);
+        assert_eq!(cmd(&["notifications", "test"]), Command::NotificationsTest);
+        assert!(p(&["notifications", "send"]).is_err());
+        assert_eq!(cmd(&["diagnostics"]), Command::Diagnostics);
+        assert!(p(&["diagnostics", "--json"]).is_ok());
+        assert_eq!(parse_duration("90"), Some(90));
+        assert_eq!(parse_duration("30m"), Some(1_800));
+        assert_eq!(parse_duration("7d"), Some(604_800));
+        assert_eq!(parse_duration("h"), None);
+        assert_eq!(parse_duration(""), None);
     }
 
     #[test]

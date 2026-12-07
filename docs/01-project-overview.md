@@ -25,7 +25,7 @@ Observe → Collect → Normalize → Analyze → Alert
 | Collect | Bounded transport of observations to the analysis process | [Implemented] Phase 2 (`atala events collect`) |
 | Normalize | Convert raw observations into a versioned event schema | [Implemented] Phase 2 (`atala.event/v1`) |
 | Analyze | Deterministic rules, baselines and correlation | [Implemented] Phase 4 (on demand: `atala detect`, also after `atala reconcile`) |
-| Alert | Explainable alerts in the CLI; optional desktop notifications | CLI alerts [Implemented] Phase 4; notifications [Planned] Phase 5 |
+| Alert | Explainable alerts in the CLI; optional desktop notifications | CLI alerts [Implemented] Phase 4; notifications [Implemented] Phase 5 (off by default) |
 
 ## 1.2 Scope
 
@@ -74,7 +74,7 @@ Out of scope (now and by policy):
 | Runtime events: eBPF sensor, collector, `atala events` (Phase 2) | [Implemented] (KVM guest, kernel 6.12) |
 | Persistence and integrity monitoring: `atala reconcile`, `changes`, `integrity` (Phase 3) | [Implemented] (fixtures; one pacman host) |
 | Detection engine: 28 rules, scores, correlation, alerts: `atala detect`, `alerts`, `rules` (Phase 4) | [Implemented] (synthetic fixtures; end-to-end CLI test) |
-| Desktop notifications, `atala diagnostics` | [Planned] Phase 5 |
+| Inspection (`events show`, alert filters), rule enable/disable, `atala diagnostics`, desktop notifications (Phase 5) | [Implemented] (fake bus; one Xfce desktop; end-to-end CLI test) |
 
 `atala status` prints `Monitoring: INACTIVE` unless a sensor session is
 active: inventory runs only when the user invokes it (ADR 0005), and runtime

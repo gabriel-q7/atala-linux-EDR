@@ -111,12 +111,37 @@ migration), and an end-to-end CLI test with a throwaway home. Still open:
 the curated atomics in a VM (`expect_phase4`), false-positive rates over
 days of normal use, and `atala detect` cost with a week of events.
 
-## Phase 5 — CLI and notifications [Planned]
+## Phase 5 — CLI and notifications [Implemented]
 
-- Event and alert inspection; rule management (read-only listing and
-  enable/disable of rules in Atala's own config).
-- Diagnostics (`atala diagnostics`).
-- Optional desktop notifications through D-Bus (off by default).
+See [ADR 0010](../adr/0010-cli-inspection-notifications.md).
+
+- **Event and alert inspection.**
+  - `atala events` shows ids.
+  - `atala events show ID` gives the program, parent program, the
+    program's other events, the programs it started, and the alerts citing
+    the event.
+  - `atala alerts --rule ID|PREFIX* --since DURATION`.
+- **Rule management.**
+  - `atala rules` lists every rule with its state.
+  - `atala rules disable ID [--reason TEXT]` and `atala rules enable ID`
+    record the change in Atala's own database (schema v5), not the
+    configuration file. `detection.disabled_rules` still applies.
+- **Diagnostics.** `atala diagnostics [--json]`, with home paths shown as
+  `~` and no hostname, user names or record contents.
+- **Notifications.** Optional desktop notifications for new alerts, through a
+  minimal D-Bus client (no new dependencies). Off by default.
+  `atala notifications [test]`, and a `notifications` health check.
+
+Validated with:
+- unit tests (D-Bus marshalling, a fake bus, rule overrides, event context,
+  v4 → v5 migration, alert filters);
+- an end-to-end CLI test with a throwaway home and a synthetic sensor;
+- one `Notify` call through a private `dbus-daemon`, decoded by
+  `dbus-monitor` and accepted by `xfce4-notifyd`.
+
+Still open: other desktops (GNOME, KDE, dunst, mako), a review of the
+diagnostics output by a second person, and notification volume over a day
+of use.
 
 ## Phase 6 — Security and performance validation [Planned]
 
@@ -150,7 +175,10 @@ days of normal use, and `atala detect` cost with a week of events.
 | `atala detect` | 4 | [Implemented] |
 | `atala alerts [--severity S] [--limit N]`, `atala alerts show <id>` | 4 | [Implemented] |
 | `atala rules [list]`, `rules show <id>`, `rules test` | 4 | [Implemented] |
-| `atala diagnostics` | 5 | [Planned] |
+| `atala events show <id>`, `atala alerts --rule/--since` | 5 | [Implemented] |
+| `atala rules disable <id>`, `rules enable <id>` | 5 | [Implemented] |
+| `atala notifications [status]`, `notifications test` | 5 | [Implemented] |
+| `atala diagnostics` | 5 | [Implemented] |
 
 No command will kill, block, quarantine, delete or otherwise remediate. The
 CLI unit tests assert that the help text advertises no such command.

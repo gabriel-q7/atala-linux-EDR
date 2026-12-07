@@ -100,7 +100,7 @@ to Rust crates and modules is described in
 | `internal/storage` | SQLite persistence and retention |
 | `internal/ipc` | Framing, peer-credential checks, size limits |
 | `internal/config` | Configuration loading and validation |
-| `internal/alerts` | Alert model and notification sinks |
+| `internal/notify` | Optional D-Bus desktop notifications for new alerts [Implemented] |
 | `internal/platform` | Kernel/distribution capability discovery |
 | `sensor/` | eBPF programs and the privileged loader |
 

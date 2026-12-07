@@ -31,10 +31,7 @@ struct ReconcileJson<'a> {
 
 enum Detected {
     Skipped,
-    Ran(
-        Box<atala_core::detect::run::Outcome>,
-        Vec<atala_core::detect_store::AlertSummary>,
-    ),
+    Ran(Box<crate::detect_cmds::DetectionResult>),
     Failed(String),
 }
 
@@ -45,7 +42,7 @@ fn detect_after(paths: &HostPaths, cfg: &LoadedConfig, store: &mut Store) -> Det
         return Detected::Skipped;
     }
     match crate::detect_cmds::run_detection(paths, cfg, store) {
-        Ok((o, t)) => Detected::Ran(Box::new(o), t),
+        Ok(r) => Detected::Ran(Box::new(r)),
         Err(e) => Detected::Failed(e),
     }
 }
@@ -53,7 +50,7 @@ fn detect_after(paths: &HostPaths, cfg: &LoadedConfig, store: &mut Store) -> Det
 fn render_detected(d: &Detected) -> String {
     match d {
         Detected::Skipped => String::new(),
-        Detected::Ran(o, t) => format!("\n{}", crate::detect_cmds::render_run(o, t)),
+        Detected::Ran(r) => format!("\n{}", crate::detect_cmds::render_run(r)),
         Detected::Failed(e) => format!(
             "\nDetection failed (the reconciliation was stored): {}\n",
             sanitize(e)
@@ -238,7 +235,7 @@ pub fn reconcile_cmd(
                         pruned_changes: pruned,
                         database: store.path().display().to_string(),
                         detection: match &detected {
-                            Detected::Ran(o, t) => Some(crate::detect_cmds::detect_json(o, t)),
+                            Detected::Ran(r) => Some(crate::detect_cmds::detect_json(r)),
                             Detected::Failed(e) => Some(serde_json::json!({ "error": e })),
                             Detected::Skipped => None,
                         },

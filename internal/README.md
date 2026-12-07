@@ -38,11 +38,11 @@ length-prefixed JSON framing ([`frame`](protocol/src/frame.rs)),
 ([`tracefs`](protocol/src/tracefs.rs)) and the kernel probe
 ([`kernel`](protocol/src/kernel.rs)).
 
-## Planned modules
-
-| Module | Responsibility | Phase |
-|---|---|---|
-| `notify` | Optional D-Bus desktop notifications for new alerts | 5 |
+Phase 5 ([ADR 0010](../adr/0010-cli-inspection-notifications.md)):
+[`notify`](src/notify/mod.rs) selects new alerts and sends desktop
+notifications through a minimal D-Bus client ([`notify/dbus`](src/notify/dbus.rs));
+[`rule_state`](src/rule_state.rs) stores rules disabled with
+`atala rules disable` (schema v5).
 
 ## Rules for every module
 

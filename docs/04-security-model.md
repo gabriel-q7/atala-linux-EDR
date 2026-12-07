@@ -170,6 +170,18 @@ Decided in [ADR 0003](../adr/0003-local-ipc.md):
   as anyone who can edit Atala's database. Every suppression is counted per
   run and named in the score explanation.
 
+- Desktop notifications [Implemented] (ADR 0010) use a minimal D-Bus client:
+  - Unix socket only. A socket path must be owned by the effective user.
+  - `EXTERNAL` authentication, one `Hello` and one `Notify` per alert.
+  - Replies are parsed with bounds checks, a 64 KiB cap and a 3 s timeout.
+  - Notification text has markup escaped, control and bidirectional
+    characters replaced, and a length cap.
+  - Nothing received from the bus is executed or stored.
+- `atala rules disable` writes only Atala's own database. Like the
+  allowlist, anyone who can write that database can silence rules. The state
+  and reason are shown by `atala rules`, `atala health` and
+  `atala diagnostics`.
+
 ## 4.8 Automation safety [Implemented]
 
 - No automation script requires root; `discover-host.sh` warns if run as root.

@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use atala_core::config::{LoadedConfig, Severity};
+use atala_core::detect;
 use atala_core::detect::rule::{Op, Rule, RuleKind};
 use atala_core::detect::run::{self, Outcome as RunOutcome};
-use atala_core::detect::{self, Engine};
 use atala_core::detect_store::{AlertFilter, AlertSummary};
 use atala_core::platform::HostPaths;
 use atala_core::storage::Store;
@@ -15,8 +15,12 @@ use crate::cli::exit;
 use crate::commands::{Outcome, euid, open_store, to_json};
 use crate::output::{Style, heading, paint, sanitize, severity, table};
 
-fn engine(paths: &HostPaths, cfg: &LoadedConfig) -> Result<Engine, String> {
-    detect::load_engine(paths, &cfg.config)
+/// One detection run, the alerts it created or updated, and the desktop
+/// notifications sent for its new alerts.
+pub(crate) struct DetectionResult {
+    pub outcome: RunOutcome,
+    pub touched: Vec<AlertSummary>,
+    pub notified: Option<atala_core::notify::Report>,
 }
 
 /// One detection run on an open store.
@@ -24,8 +28,9 @@ pub(crate) fn run_detection(
     paths: &HostPaths,
     cfg: &LoadedConfig,
     store: &mut Store,
-) -> Result<(RunOutcome, Vec<AlertSummary>), String> {
-    let engine = engine(paths, cfg)?;
+) -> Result<DetectionResult, String> {
+    let disabled = store.disabled_rule_ids().map_err(|e| e.to_string())?;
+    let engine = detect::load_engine(paths, &cfg.config, &disabled)?;
     let o = run::run(store, &engine, &cfg.config).map_err(|e| e.to_string())?;
     let mut touched = Vec::new();
     for id in o
@@ -38,7 +43,17 @@ pub(crate) fn run_detection(
             touched.push(a.summary);
         }
     }
-    Ok((o, touched))
+    let new: Vec<AlertSummary> = touched
+        .iter()
+        .filter(|a| o.committed.new_alerts.contains(&a.id))
+        .cloned()
+        .collect();
+    let notified = atala_core::notify::new_alerts(&cfg.config.alerts, &new);
+    Ok(DetectionResult {
+        outcome: o,
+        touched,
+        notified,
+    })
 }
 
 fn alerts_table(alerts: &[AlertSummary], new: &[i64]) -> String {
@@ -77,7 +92,8 @@ fn alerts_table(alerts: &[AlertSummary], new: &[i64]) -> String {
 }
 
 /// Text summary of one run, also printed after `atala reconcile`.
-pub(crate) fn render_run(o: &RunOutcome, touched: &[AlertSummary]) -> String {
+pub(crate) fn render_run(d: &DetectionResult) -> String {
+    let (o, touched) = (&d.outcome, &d.touched);
     let r = &o.committed.run;
     let mut t = format!(
         "{} ({} s): {} rules, {} facts, {} signals",
@@ -116,6 +132,9 @@ pub(crate) fn render_run(o: &RunOutcome, touched: &[AlertSummary]) -> String {
             o.pruned_alerts
         ));
     }
+    if let Some(n) = &d.notified {
+        t.push_str(&notified_line(n));
+    }
     if !touched.is_empty() {
         t.push('\n');
         t.push_str(&alerts_table(touched, &o.committed.new_alerts));
@@ -127,6 +146,22 @@ pub(crate) fn render_run(o: &RunOutcome, touched: &[AlertSummary]) -> String {
     t
 }
 
+fn notified_line(n: &atala_core::notify::Report) -> String {
+    match &n.error {
+        None => format!(
+            "Desktop notifications: {} sent for {} new alerts\n",
+            n.sent, n.eligible
+        ),
+        Some(e) => format!(
+            "{} desktop notifications failed ({} of {} sent): {}\n",
+            paint(Style::Yellow, "Note:"),
+            n.sent,
+            n.notifications,
+            sanitize(e)
+        ),
+    }
+}
+
 #[derive(Serialize)]
 struct DetectJson<'a> {
     run: &'a atala_core::detect_store::RunInfo,
@@ -135,9 +170,12 @@ struct DetectJson<'a> {
     alerts: &'a [AlertSummary],
     pruned_alerts: usize,
     events_pending: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notifications: Option<&'a atala_core::notify::Report>,
 }
 
-pub(crate) fn detect_json(o: &RunOutcome, touched: &[AlertSummary]) -> serde_json::Value {
+pub(crate) fn detect_json(d: &DetectionResult) -> serde_json::Value {
+    let (o, touched) = (&d.outcome, &d.touched);
     serde_json::to_value(DetectJson {
         run: &o.committed.run,
         new_alerts: &o.committed.new_alerts,
@@ -145,6 +183,7 @@ pub(crate) fn detect_json(o: &RunOutcome, touched: &[AlertSummary]) -> serde_jso
         alerts: touched,
         pruned_alerts: o.pruned_alerts,
         events_pending: o.events_pending,
+        notifications: d.notified.as_ref(),
     })
     .unwrap_or(serde_json::Value::Null)
 }
@@ -161,10 +200,10 @@ pub fn detect_cmd(inv: &crate::cli::Invocation, paths: &HostPaths, cfg: &LoadedC
         Err(e) => return Outcome::fail(exit::FAILURE, e),
     };
     match run_detection(paths, cfg, &mut store) {
-        Ok((o, touched)) if inv.json => to_json(&detect_json(&o, &touched)),
-        Ok((o, touched)) => {
-            let mut text = render_run(&o, &touched);
-            if touched.is_empty() {
+        Ok(d) if inv.json => to_json(&detect_json(&d)),
+        Ok(d) => {
+            let mut text = render_run(&d);
+            if d.touched.is_empty() {
                 text.push_str("No new alerts.\n");
             }
             Outcome::ok(text)
@@ -186,10 +225,14 @@ pub fn alerts_cmd(
     paths: &HostPaths,
     cfg: &LoadedConfig,
     min_severity: Option<Severity>,
+    rule: Option<&str>,
+    since_s: Option<u64>,
     limit: u32,
 ) -> Outcome {
     let filter = AlertFilter {
         min_severity,
+        rule: rule.map(str::to_owned),
+        since: since_s.map(|s| atala_core::time::now_unix().saturating_sub(s)),
         limit,
     };
     let alerts = match read_store(paths, cfg) {
@@ -202,6 +245,11 @@ pub fn alerts_cmd(
     };
     if inv.json {
         return to_json(&alerts);
+    }
+    if alerts.is_empty()
+        && (filter.rule.is_some() || filter.since.is_some() || min_severity.is_some())
+    {
+        return Outcome::ok("No alerts match these filters.\n".into());
     }
     if alerts.is_empty() {
         return Outcome::ok(
@@ -414,24 +462,91 @@ fn rule_json(r: &Rule) -> RuleJson<'_> {
     }
 }
 
+/// Why a rule is not evaluated.
+#[derive(Serialize, Clone)]
+#[serde(tag = "disabled_by", rename_all = "snake_case")]
+enum Disabled {
+    /// `detection.disabled_rules` in the configuration file.
+    Config,
+    /// `atala rules disable`.
+    RulesDisable { reason: String, since: String },
+}
+
+/// Every built-in rule with its state.
+fn rule_states(
+    paths: &HostPaths,
+    cfg: &LoadedConfig,
+) -> Result<Vec<(Rule, Option<Disabled>)>, String> {
+    let rules = detect::builtin_rules(paths)?;
+    let stored = read_store(paths, cfg)?
+        .map(|s| s.rule_overrides())
+        .transpose()
+        .map_err(|e| e.to_string())?
+        .unwrap_or_default();
+    Ok(rules
+        .into_iter()
+        .map(|r| {
+            let state = if cfg.config.detection.disabled_rules.contains(&r.info.id) {
+                Some(Disabled::Config)
+            } else {
+                stored
+                    .iter()
+                    .find(|o| o.rule_id == r.info.id)
+                    .map(|o| Disabled::RulesDisable {
+                        reason: o.reason.clone(),
+                        since: o.changed_at.clone(),
+                    })
+            };
+            (r, state)
+        })
+        .collect())
+}
+
+#[derive(Serialize)]
+struct RuleStateJson<'a> {
+    #[serde(flatten)]
+    rule: RuleJson<'a>,
+    enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disabled: Option<Disabled>,
+}
+
+fn disabled_text(d: &Disabled) -> String {
+    match d {
+        Disabled::Config => "detection.disabled_rules in the configuration file".into(),
+        Disabled::RulesDisable { reason, since } => {
+            format!("'atala rules disable' at {since}: {}", sanitize(reason))
+        }
+    }
+}
+
 pub fn rules_list_cmd(
     inv: &crate::cli::Invocation,
     paths: &HostPaths,
     cfg: &LoadedConfig,
 ) -> Outcome {
-    let e = match engine(paths, cfg) {
-        Ok(e) => e,
+    let states = match rule_states(paths, cfg) {
+        Ok(s) => s,
         Err(e) => return Outcome::fail(exit::FAILURE, e),
     };
     if inv.json {
-        return to_json(&e.rules().iter().map(rule_json).collect::<Vec<_>>());
+        return to_json(
+            &states
+                .iter()
+                .map(|(r, d)| RuleStateJson {
+                    rule: rule_json(r),
+                    enabled: d.is_none(),
+                    disabled: d.clone(),
+                })
+                .collect::<Vec<_>>(),
+        );
     }
-    let rows: Vec<Vec<String>> = e
-        .rules()
+    let rows: Vec<Vec<String>> = states
         .iter()
-        .map(|r| {
+        .map(|(r, d)| {
             vec![
                 r.info.id.clone(),
+                if d.is_none() { "enabled" } else { "disabled" }.to_owned(),
                 match r.info.kind {
                     RuleKind::Signal => format!("{}", r.score),
                     RuleKind::Correlation => format!("+{}", r.score),
@@ -440,19 +555,154 @@ pub fn rules_list_cmd(
             ]
         })
         .collect();
-    let mut t = table(&["RULE", "SCORE", "TITLE"], &rows);
-    let disabled = &cfg.config.detection.disabled_rules;
+    let mut t = table(&["RULE", "STATE", "SCORE", "TITLE"], &rows);
+    let enabled = states.iter().filter(|(_, d)| d.is_none()).count();
     t.push_str(&format!(
-        "\n{} rules enabled{}. SCORE is the base score (+bonus for correlations);\n\
+        "\n{enabled} of {} rules enabled. SCORE is the base score (+bonus for correlations);\n\
          severity: info < 25 <= low < 50 <= medium < 75 <= high. Details: atala rules show ID\n",
-        e.rules().len(),
-        if disabled.is_empty() {
-            String::new()
-        } else {
-            format!(", disabled: {}", disabled.join(", "))
-        }
+        states.len()
     ));
+    for (r, d) in &states {
+        if let Some(d) = d {
+            t.push_str(&format!(
+                "  {} disabled by {}\n",
+                r.info.id,
+                disabled_text(d)
+            ));
+        }
+    }
     Outcome::ok(t)
+}
+
+/// Correlation rules that pair signals of `id` (by exact id or prefix).
+fn correlations_using<'a>(rules: &'a [(Rule, Option<Disabled>)], id: &str) -> Vec<&'a str> {
+    rules
+        .iter()
+        .filter(|(r, _)| {
+            r.sequence.as_ref().is_some_and(|seq| {
+                seq.steps
+                    .iter()
+                    .any(|s| atala_core::detect::rule::step_matches(s, id))
+            })
+        })
+        .map(|(r, _)| r.info.id.as_str())
+        .collect()
+}
+
+pub fn rule_disable_cmd(
+    inv: &crate::cli::Invocation,
+    paths: &HostPaths,
+    cfg: &LoadedConfig,
+    id: &str,
+    reason: Option<&str>,
+) -> Outcome {
+    let states = match rule_states(paths, cfg) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(exit::FAILURE, e),
+    };
+    let Some((_, state)) = states.iter().find(|(r, _)| r.info.id == id) else {
+        return Outcome::fail(
+            exit::FAILURE,
+            format!("no rule '{}' (list them with 'atala rules')", sanitize(id)),
+        );
+    };
+    if matches!(state, Some(Disabled::Config)) {
+        return Outcome::fail(
+            exit::FAILURE,
+            format!(
+                "{id} is already disabled by detection.disabled_rules in the configuration file"
+            ),
+        );
+    }
+    let mut store = match open_store(paths, cfg) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(exit::FAILURE, e),
+    };
+    let reason = reason.unwrap_or("disabled with 'atala rules disable'");
+    let now = atala_core::time::now_unix();
+    let newly = match store.disable_rule(id, reason, now) {
+        Ok(n) => n,
+        Err(e) => return Outcome::fail(exit::FAILURE, e),
+    };
+    let correlations = correlations_using(&states, id);
+    if inv.json {
+        return to_json(&serde_json::json!({
+            "rule": id,
+            "enabled": false,
+            "changed": newly,
+            "reason": reason,
+            "correlations_affected": correlations,
+        }));
+    }
+    let mut t = if newly {
+        format!(
+            "{id} {}. 'atala detect' no longer evaluates it; existing alerts are kept.\n",
+            paint(Style::Yellow, "disabled")
+        )
+    } else {
+        format!("{id} was already disabled; reason updated.\n")
+    };
+    if !correlations.is_empty() {
+        t.push_str(&format!(
+            "Correlation rules that use its signals can no longer fire from it: {}\n",
+            correlations.join(", ")
+        ));
+    }
+    t.push_str(&format!("Undo with: atala rules enable {id}\n"));
+    Outcome::ok(t)
+}
+
+pub fn rule_enable_cmd(
+    inv: &crate::cli::Invocation,
+    paths: &HostPaths,
+    cfg: &LoadedConfig,
+    id: &str,
+) -> Outcome {
+    let states = match rule_states(paths, cfg) {
+        Ok(s) => s,
+        Err(e) => return Outcome::fail(exit::FAILURE, e),
+    };
+    let Some((_, state)) = states.iter().find(|(r, _)| r.info.id == id) else {
+        return Outcome::fail(
+            exit::FAILURE,
+            format!("no rule '{}' (list them with 'atala rules')", sanitize(id)),
+        );
+    };
+    let changed = match state {
+        None => false,
+        Some(Disabled::Config) => {
+            return Outcome::fail(
+                exit::FAILURE,
+                format!(
+                    "{id} is disabled by detection.disabled_rules in {}; remove it there \
+                     (Atala does not edit the configuration file)",
+                    cfg.source
+                ),
+            );
+        }
+        Some(Disabled::RulesDisable { .. }) => {
+            let mut store = match open_store(paths, cfg) {
+                Ok(s) => s,
+                Err(e) => return Outcome::fail(exit::FAILURE, e),
+            };
+            match store.enable_rule(id) {
+                Ok(c) => c,
+                Err(e) => return Outcome::fail(exit::FAILURE, e),
+            }
+        }
+    };
+    if inv.json {
+        return to_json(&serde_json::json!({ "rule": id, "enabled": true, "changed": changed }));
+    }
+    Outcome::ok(if changed {
+        format!(
+            "{id} {}. It applies to records added from now on; records already evaluated\n\
+             are not evaluated again.\n",
+            paint(Style::Green, "enabled")
+        )
+    } else {
+        format!("{id} is already enabled.\n")
+    })
 }
 
 pub fn rule_show_cmd(
@@ -461,23 +711,22 @@ pub fn rule_show_cmd(
     cfg: &LoadedConfig,
     id: &str,
 ) -> Outcome {
-    let e = match engine(paths, cfg) {
-        Ok(e) => e,
+    let states = match rule_states(paths, cfg) {
+        Ok(s) => s,
         Err(e) => return Outcome::fail(exit::FAILURE, e),
     };
-    let Some(r) = e.rule(id) else {
-        let hint = if cfg.config.detection.disabled_rules.iter().any(|d| d == id) {
-            " (it is listed in detection.disabled_rules)"
-        } else {
-            ""
-        };
+    let Some((r, state)) = states.iter().find(|(r, _)| r.info.id == id) else {
         return Outcome::fail(
             exit::FAILURE,
-            format!("no enabled rule '{}'{hint}", sanitize(id)),
+            format!("no rule '{}' (list them with 'atala rules')", sanitize(id)),
         );
     };
     if inv.json {
-        return to_json(&rule_json(r));
+        return to_json(&RuleStateJson {
+            rule: rule_json(r),
+            enabled: state.is_none(),
+            disabled: state.clone(),
+        });
     }
     let i = &r.info;
     let mut t = format!(
@@ -503,6 +752,14 @@ pub fn rule_show_cmd(
     if !i.attack.is_empty() {
         t.push_str(&format!("ATT&CK:   {}\n", i.attack.join(" ")));
     }
+    t.push_str(&match state {
+        None => format!("State:    {}\n", paint(Style::Green, "enabled")),
+        Some(d) => format!(
+            "State:    {} by {}\n",
+            paint(Style::Yellow, "disabled"),
+            disabled_text(d)
+        ),
+    });
     t.push_str(&format!("\n{}\n", heading("What it detects:")));
     t.push_str(&wrap(&i.description, "  "));
     t.push_str(&format!("\n{}\n", heading("Why it matters:")));
@@ -522,12 +779,14 @@ pub fn rules_test_cmd(
     paths: &HostPaths,
     cfg: &LoadedConfig,
 ) -> Outcome {
-    let e = match engine(paths, cfg) {
-        Ok(e) => e,
+    // Every built-in rule, disabled ones included: fixtures check rule logic.
+    let rules = match detect::builtin_rules(paths) {
+        Ok(r) => r,
         Err(e) => return Outcome::fail(exit::FAILURE, e),
     };
-    let tests: usize = e.rules().iter().map(|r| r.tests.len()).sum();
-    let failures: Vec<String> = e.rules().iter().flat_map(detect::run_rule_tests).collect();
+    let _ = cfg;
+    let tests: usize = rules.iter().map(|r| r.tests.len()).sum();
+    let failures: Vec<String> = rules.iter().flat_map(detect::run_rule_tests).collect();
     if inv.json {
         #[derive(Serialize)]
         struct J<'a> {
@@ -536,7 +795,7 @@ pub fn rules_test_cmd(
             failures: &'a [String],
         }
         let mut o = to_json(&J {
-            rules: e.rules().len(),
+            rules: rules.len(),
             tests,
             failures: &failures,
         });
@@ -548,7 +807,7 @@ pub fn rules_test_cmd(
     if failures.is_empty() {
         Outcome::ok(format!(
             "{} rules, {tests} fixtures: {} (synthetic fixtures only, not a detection rate)\n",
-            e.rules().len(),
+            rules.len(),
             paint(Style::Green, "all passed")
         ))
     } else {

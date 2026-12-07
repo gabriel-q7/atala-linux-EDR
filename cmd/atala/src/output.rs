@@ -153,6 +153,11 @@ fn cell_style(header: &str, value: &str) -> Option<Style> {
             "unverifiable" | "too_large" => Some(Style::Dim),
             _ => None,
         },
+        "STATE" => match value {
+            "enabled" => Some(Style::Green),
+            "disabled" => Some(Style::Yellow),
+            _ => None,
+        },
         "COVERAGE" => match value {
             "complete" => Some(Style::Green),
             "partial" => Some(Style::Yellow),
@@ -192,7 +197,7 @@ fn cell(s: &str) -> String {
 }
 
 /// Render a left-aligned text table. With colour on, headers are bold and
-/// status-like columns (SEVERITY, SCORE, STATUS, CHANGE, VERDICT, COVERAGE)
+/// status-like columns (SEVERITY, SCORE, STATUS, STATE, CHANGE, VERDICT, COVERAGE)
 /// are coloured by value.
 pub fn table(headers: &[&str], rows: &[Vec<String>]) -> String {
     table_impl(headers, rows, color_on())

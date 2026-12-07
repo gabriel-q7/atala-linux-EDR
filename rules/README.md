@@ -7,8 +7,11 @@ time; a unit test fails if a file here is missing from
 [builtin.rs](../internal/src/detect/builtin.rs), or if its id does not match
 its path (`process/exec-from-temp.toml` → `process.exec-from-temp`).
 
-List the rules with `atala rules`, inspect one with
+List the rules with their state with `atala rules`, inspect one with
 `atala rules show ID`, and run every rule's fixtures with `atala rules test`.
+Stop evaluating a rule with `atala rules disable ID --reason TEXT`, which
+writes Atala's own database, or list it in `detection.disabled_rules`.
+`atala rules enable ID` undoes the first.
 
 | Directory | Rules |
 |---|---|

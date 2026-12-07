@@ -19,7 +19,7 @@ use serde::Serialize;
 use crate::inventory::Inventory;
 
 pub const DB_FILE: &str = "atala.db";
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE snapshots (
@@ -178,6 +178,16 @@ CREATE TABLE alerts (
 );
 CREATE INDEX alerts_by_rule_subject ON alerts(rule_id, subject, last_seen);
 CREATE INDEX alerts_by_last_seen ON alerts(last_seen);
+";
+
+/// Phase 5: rules disabled with `atala rules disable` (ADR 0010). A row
+/// means the rule is disabled; `atala rules enable` deletes it.
+pub(crate) const SCHEMA_V5: &str = "
+CREATE TABLE rule_overrides (
+    rule_id    TEXT    PRIMARY KEY,
+    reason     TEXT    NOT NULL,
+    changed_at INTEGER NOT NULL
+);
 ";
 
 #[derive(Debug)]
@@ -359,25 +369,31 @@ impl Store {
                 // auto_vacuum must be set before the first table is created.
                 self.conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")?;
                 self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
+                    "BEGIN; {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
                 ))?;
                 Ok(())
             }
             1 => {
                 self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} PRAGMA user_version=4; COMMIT;"
+                    "BEGIN; {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5} PRAGMA user_version=5; COMMIT;"
                 ))?;
                 Ok(())
             }
             2 => {
                 self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V3} {SCHEMA_V4} PRAGMA user_version=4; COMMIT;"
+                    "BEGIN; {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5} PRAGMA user_version=5; COMMIT;"
                 ))?;
                 Ok(())
             }
             3 => {
                 self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V4} PRAGMA user_version=4; COMMIT;"
+                    "BEGIN; {SCHEMA_V4} {SCHEMA_V5} PRAGMA user_version=5; COMMIT;"
+                ))?;
+                Ok(())
+            }
+            4 => {
+                self.conn.execute_batch(&format!(
+                    "BEGIN; {SCHEMA_V5} PRAGMA user_version=5; COMMIT;"
                 ))?;
                 Ok(())
             }
@@ -387,6 +403,40 @@ impl Store {
                  ({SCHEMA_VERSION})"
             ))),
         }
+    }
+
+    /// Schema version of the open database (older for a read-only open of
+    /// a database that has not been migrated yet).
+    pub fn schema_version(&self) -> i64 {
+        self.version
+    }
+
+    /// Row counts of Atala's tables, for `atala diagnostics`. Tables that
+    /// the database's schema version does not have are left out.
+    pub fn table_counts(&self) -> Result<Vec<(&'static str, u64)>, StorageError> {
+        const TABLES: &[(&str, i64)] = &[
+            ("snapshots", 1),
+            ("records", 1),
+            ("sensor_sessions", 2),
+            ("events", 2),
+            ("watch_scans", 3),
+            ("changes", 3),
+            ("detection_runs", 4),
+            ("signals", 4),
+            ("alerts", 4),
+            ("rule_overrides", 5),
+        ];
+        let mut out = Vec::new();
+        for (table, since) in TABLES {
+            if self.version < *since {
+                continue;
+            }
+            let n: i64 =
+                self.conn
+                    .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?;
+            out.push((*table, n.max(0) as u64));
+        }
+        Ok(out)
     }
 
     /// Current database size in bytes.
@@ -673,10 +723,49 @@ mod tests {
         assert!(ro.list_alerts(&Default::default()).unwrap().is_empty());
         drop(ro);
         let store = Store::open(&dir).unwrap();
-        assert_eq!(store.user_version().unwrap(), 4);
+        assert_eq!(store.user_version().unwrap(), SCHEMA_VERSION);
         assert!(store.has_detection());
+        assert!(store.rule_overrides().unwrap().is_empty());
         assert!(store.last_detection_run().unwrap().is_none());
         assert!(store.scan_package_activity().unwrap().is_empty());
+    }
+
+    #[test]
+    fn version_4_database_is_migrated_to_rule_overrides() {
+        let tmp = TempDir::new("store-migrate4");
+        let dir = tmp.path().join("s");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let conn = Connection::open(Store::db_path(&dir)).unwrap();
+        conn.execute_batch(&format!(
+            "{SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} PRAGMA user_version = 4;"
+        ))
+        .unwrap();
+        drop(conn);
+        std::fs::set_permissions(Store::db_path(&dir), std::fs::Permissions::from_mode(0o600))
+            .unwrap();
+        let ro = Store::open_read_only(&dir).unwrap().unwrap();
+        assert_eq!(ro.schema_version(), 4);
+        assert!(ro.rule_overrides().unwrap().is_empty());
+        assert!(
+            !ro.table_counts()
+                .unwrap()
+                .iter()
+                .any(|(t, _)| *t == "rule_overrides")
+        );
+        drop(ro);
+        let mut store = Store::open(&dir).unwrap();
+        assert_eq!(store.schema_version(), 5);
+        store
+            .disable_rule("process.exec-from-temp", "test", 1)
+            .unwrap();
+        assert_eq!(store.rule_overrides().unwrap().len(), 1);
+        assert!(
+            store
+                .table_counts()
+                .unwrap()
+                .contains(&("rule_overrides", 1))
+        );
     }
 
     #[test]

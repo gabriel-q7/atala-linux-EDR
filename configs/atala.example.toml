@@ -2,8 +2,7 @@
 #
 # STATUS: Phase 4. The `atala` CLI reads and validates this file.
 # [sensor] options are passed to `atala-sensor` on its command line (the
-# privileged sensor does not read configuration files); [alerts] is
-# validated but not used yet (desktop notifications are Phase 5).
+# privileged sensor does not read configuration files).
 #
 # Lookup order (first file that exists wins; an invalid file is an error):
 #   1. --config PATH
@@ -124,7 +123,11 @@ max_events_per_run = 500000
 # reason = "I edit my shell configuration often"
 
 [alerts]
-# Optional desktop notifications through D-Bus (Phase 5).
+# Optional desktop notifications through D-Bus (ADR 0010). When true, each
+# detection run notifies about its new alerts (at most 5 notifications per
+# run) on your session bus. A notification shows the alert id, severity,
+# rule title and subject (usually a path); your desktop may keep a history.
+# Check with: atala notifications; try with: atala notifications test
 desktop_notifications = false
 # Minimum severity to notify: info | low | medium | high
 notify_min_severity = "medium"

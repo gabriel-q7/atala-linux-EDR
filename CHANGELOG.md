@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Phase 5: CLI and notifications
+
+- `atala events show ID`: one event with the program the process was
+  running, its parent program, the program's other events up to its exit,
+  the programs it started, and the alerts whose evidence cites it. `atala
+  events` now shows event ids (its JSON is unchanged).
+- `atala alerts --rule ID|PREFIX* --since DURATION`.
+- `atala rules` lists every built-in rule with its state (`STATE` column,
+  `enabled` and `disabled` in JSON). `atala rules disable ID [--reason
+  TEXT]` and `atala rules enable ID` record the change in Atala's database;
+  the configuration file is never edited. `atala rules show` works for
+  disabled rules, and `atala rules test` runs every rule's fixtures.
+- `atala diagnostics [--json]`: versions, settings, storage counts, last
+  runs, sensor drop counters, rule states and health checks, with home paths
+  shown as `~` and no hostname, user names or record contents.
+- Optional desktop notifications for new alerts
+  (`alerts.desktop_notifications`, off by default; `notify_min_severity`),
+  at most 5 per detection run, through a minimal D-Bus client with no new
+  dependencies. `atala notifications [status]`, `atala notifications test`,
+  and a `notifications` health check.
+- Storage schema v5 (`rule_overrides`); v1–v4 databases are migrated.
+- ADR 0010.
+
+### Changed — Phase 5
+
+- `atala health` and `atala status` count rules disabled with `atala rules
+  disable`.
+- The planned-command mechanism (exit code 3) has no commands left.
+
 ### Added — CLI colour
 
 - Coloured terminal output: severities and scores by band, health and

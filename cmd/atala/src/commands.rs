@@ -15,7 +15,7 @@ use serde::Serialize;
 
 use crate::cli::{Command, Invocation, PHASE, VERSION, exit, help_text};
 use crate::output::{Style, check_style, heading, opt, paint, sanitize, table};
-use crate::{detect_cmds, watch_cmds};
+use crate::{detect_cmds, diag_cmds, inspect_cmds, watch_cmds};
 
 /// What to print and how to exit.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -106,9 +106,19 @@ pub fn run(inv: &Invocation, paths: &HostPaths) -> Outcome {
         Command::Detect => with_config(inv, paths, |c| detect_cmds::detect_cmd(inv, paths, c)),
         Command::Alerts {
             min_severity,
+            rule,
+            since_s,
             limit,
         } => with_config(inv, paths, |c| {
-            detect_cmds::alerts_cmd(inv, paths, c, *min_severity, *limit)
+            detect_cmds::alerts_cmd(
+                inv,
+                paths,
+                c,
+                *min_severity,
+                rule.as_deref(),
+                *since_s,
+                *limit,
+            )
         }),
         Command::AlertShow { id } => with_config(inv, paths, |c| {
             detect_cmds::alert_show_cmd(inv, paths, c, *id)
@@ -122,6 +132,20 @@ pub fn run(inv: &Invocation, paths: &HostPaths) -> Outcome {
         Command::RulesTest => {
             with_config(inv, paths, |c| detect_cmds::rules_test_cmd(inv, paths, c))
         }
+        Command::RuleDisable { id, reason } => with_config(inv, paths, |c| {
+            detect_cmds::rule_disable_cmd(inv, paths, c, id, reason.as_deref())
+        }),
+        Command::RuleEnable { id } => with_config(inv, paths, |c| {
+            detect_cmds::rule_enable_cmd(inv, paths, c, id)
+        }),
+        Command::EventShow { id } => with_config(inv, paths, |c| {
+            inspect_cmds::event_show_cmd(inv, paths, c, *id)
+        }),
+        Command::Notifications => with_config(inv, paths, |c| diag_cmds::notifications_cmd(inv, c)),
+        Command::NotificationsTest => {
+            with_config(inv, paths, |c| diag_cmds::notifications_test_cmd(inv, c))
+        }
+        Command::Diagnostics => diag_cmds::diagnostics_cmd(inv, paths),
     }
 }
 
@@ -682,14 +706,15 @@ fn events_cmd(
     };
     let events = match Store::open_read_only(&dir) {
         Ok(None) => Vec::new(),
-        Ok(Some(store)) => match store.query_events(filter) {
+        Ok(Some(store)) => match store.query_stored_events(filter) {
             Ok(e) => e,
             Err(e) => return Outcome::fail(exit::FAILURE, e),
         },
         Err(e) => return Outcome::fail(exit::FAILURE, e),
     };
     if inv.json {
-        return to_json(&events);
+        // Same shape as before Phase 5: the events without ids.
+        return to_json(&events.iter().map(|e| &e.event).collect::<Vec<_>>());
     }
     if events.is_empty() {
         return Outcome::ok(
@@ -700,12 +725,11 @@ fn events_cmd(
     }
     let rows: Vec<Vec<String>> = events
         .iter()
-        .map(|e| {
-            let secs = e.time_unix_ns / 1_000_000_000;
-            let millis = (e.time_unix_ns / 1_000_000) % 1000;
-            let time = atala_core::time::rfc3339_utc(secs);
+        .map(|stored| {
+            let e = &stored.event;
             vec![
-                format!("{}.{millis:03}Z", time.trim_end_matches('Z')),
+                stored.id.to_string(),
+                crate::inspect_cmds::event_time(e.time_unix_ns),
                 e.kind().to_owned(),
                 e.process.pid.to_string(),
                 opt(&e.process.ppid),
@@ -715,10 +739,12 @@ fn events_cmd(
             ]
         })
         .collect();
-    Outcome::ok(table(
-        &["TIME", "KIND", "PID", "PPID", "UID", "COMM", "DETAIL"],
+    let mut text = table(
+        &["ID", "TIME", "KIND", "PID", "PPID", "UID", "COMM", "DETAIL"],
         &rows,
-    ))
+    );
+    text.push_str("\nOne event with its process context: atala events show ID\n");
+    Outcome::ok(text)
 }
 
 fn sessions_cmd(inv: &Invocation, paths: &HostPaths, cfg: &LoadedConfig) -> Outcome {

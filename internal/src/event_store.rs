@@ -59,6 +59,18 @@ pub struct EventFilter {
 
 pub const DEFAULT_EVENT_LIMIT: u32 = 50;
 
+/// An event with its database id and sensor session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StoredEvent {
+    pub id: i64,
+    pub session: i64,
+    #[serde(flatten)]
+    pub event: Event,
+}
+
+/// Most events of one process listed by [`Store::process_events`].
+pub const MAX_PROCESS_EVENTS: u32 = 50;
+
 fn to_i64(v: u64) -> i64 {
     i64::try_from(v).unwrap_or(i64::MAX)
 }
@@ -170,10 +182,22 @@ impl Store {
 
     /// Newest events matching `filter`, returned oldest first.
     pub fn query_events(&self, filter: &EventFilter) -> Result<Vec<Event>, StorageError> {
+        Ok(self
+            .query_stored_events(filter)?
+            .into_iter()
+            .map(|e| e.event)
+            .collect())
+    }
+
+    /// Like [`Store::query_events`], with ids and sessions.
+    pub fn query_stored_events(
+        &self,
+        filter: &EventFilter,
+    ) -> Result<Vec<StoredEvent>, StorageError> {
         if !self.has_events() {
             return Ok(Vec::new());
         }
-        let mut sql = String::from("SELECT data FROM events WHERE 1=1");
+        let mut sql = String::from("SELECT id, session_id, data FROM events WHERE 1=1");
         let mut args: Vec<rusqlite::types::Value> = Vec::new();
         if !filter.kinds.is_empty() {
             sql.push_str(" AND kind IN (");
@@ -195,19 +219,122 @@ impl Store {
         sql.push_str(" ORDER BY time_ns DESC, id DESC LIMIT ?");
         args.push(i64::from(limit).into());
 
-        let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(params_from_iter(args), |r| r.get::<_, String>(0))?;
-        let mut events = Vec::new();
-        for row in rows {
-            let data = row?;
-            // Rows were validated before insertion; a row that no longer
-            // parses (e.g. edited by hand) is skipped rather than fatal.
-            if let Ok(e) = serde_json::from_str::<Event>(&data) {
-                events.push(e);
-            }
-        }
+        let mut events = self.stored_events(&sql, params_from_iter(args))?;
         events.reverse();
         Ok(events)
+    }
+
+    fn stored_events<P: rusqlite::Params>(
+        &self,
+        sql: &str,
+        args: P,
+    ) -> Result<Vec<StoredEvent>, StorageError> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(args, |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut events = Vec::new();
+        for row in rows {
+            let (id, session, data) = row?;
+            // Rows were validated before insertion; a row that no longer
+            // parses (e.g. edited by hand) is skipped rather than fatal.
+            if let Ok(event) = serde_json::from_str::<Event>(&data) {
+                events.push(StoredEvent { id, session, event });
+            }
+        }
+        Ok(events)
+    }
+
+    /// One event by id.
+    pub fn get_event(&self, id: i64) -> Result<Option<StoredEvent>, StorageError> {
+        if !self.has_events() {
+            return Ok(None);
+        }
+        Ok(self
+            .stored_events(
+                "SELECT id, session_id, data FROM events WHERE id = ?1",
+                params![id],
+            )?
+            .pop())
+    }
+
+    /// The newest exec of `pid` in `session` before event `before`: the
+    /// program a later event of that process belongs to. PIDs can be reused,
+    /// so an exit of `pid` after that exec (and before `before`) means the
+    /// program is not known.
+    pub fn exec_before(
+        &self,
+        session: i64,
+        pid: u32,
+        before: i64,
+    ) -> Result<Option<StoredEvent>, StorageError> {
+        if !self.has_events() {
+            return Ok(None);
+        }
+        let last = self
+            .stored_events(
+                "SELECT id, session_id, data FROM events WHERE session_id = ?1 AND pid = ?2 \
+                 AND id < ?3 AND kind IN ('process_exec', 'process_exit') \
+                 ORDER BY id DESC LIMIT 1",
+                params![session, i64::from(pid), before],
+            )?
+            .pop();
+        Ok(last.filter(|e| e.event.kind() == "process_exec"))
+    }
+
+    /// Programs started by `pid` in `session` between events `after` and
+    /// `until` (exclusive; `None`: no upper bound), at most 20.
+    pub fn child_execs(
+        &self,
+        session: i64,
+        pid: u32,
+        after: i64,
+        until: Option<i64>,
+    ) -> Result<Vec<StoredEvent>, StorageError> {
+        if !self.has_events() {
+            return Ok(Vec::new());
+        }
+        self.stored_events(
+            "SELECT id, session_id, data FROM events WHERE session_id = ?1 \
+             AND kind = 'process_exec' AND id > ?2 AND id < ?3 \
+             AND json_extract(data, '$.process.ppid') = ?4 ORDER BY id LIMIT 20",
+            params![session, after, until.unwrap_or(i64::MAX), i64::from(pid)],
+        )
+    }
+
+    /// Events of `pid` in `session` from event `from` on, until the
+    /// process exits (oldest first, at most [`MAX_PROCESS_EVENTS`]).
+    pub fn process_events(
+        &self,
+        session: i64,
+        pid: u32,
+        from: i64,
+    ) -> Result<Vec<StoredEvent>, StorageError> {
+        if !self.has_events() {
+            return Ok(Vec::new());
+        }
+        let all = self.stored_events(
+            "SELECT id, session_id, data FROM events WHERE session_id = ?1 AND pid = ?2 \
+             AND id >= ?3 ORDER BY id LIMIT ?4",
+            params![session, i64::from(pid), from, i64::from(MAX_PROCESS_EVENTS)],
+        )?;
+        let mut out = Vec::new();
+        for (i, e) in all.into_iter().enumerate() {
+            // A later exec is a new program in the same process; stop there.
+            if i > 0 && e.event.kind() == "process_exec" {
+                break;
+            }
+            let exit = e.event.kind() == "process_exit";
+            out.push(e);
+            if exit {
+                break;
+            }
+        }
+        Ok(out)
     }
 
     pub fn event_count(&self) -> Result<u64, StorageError> {
@@ -381,6 +508,71 @@ pub(crate) mod tests {
             .unwrap();
         assert_eq!(by_pid.len(), 1);
         assert_eq!(store.newest_event_ns().unwrap(), Some(2_005_000_000_000));
+    }
+
+    #[test]
+    fn event_lookup_lineage_and_children() {
+        let tmp = TempDir::new("events-lineage");
+        let mut store = Store::open(&tmp.path().join("s")).unwrap();
+        let session = store.begin_session(&start()).unwrap();
+        let with = |seq: u64, pid: u32, ppid: u32, data: EventData| {
+            let mut e = event(seq, "process_exec", 100 + seq);
+            e.process.pid = pid;
+            e.process.ppid = Some(ppid);
+            e.data = data;
+            e
+        };
+        let exec = |p: &str| EventData::ProcessExec {
+            path: p.into(),
+            path_truncated: false,
+        };
+        let connect = EventData::NetConnect {
+            local_addr: "10.0.0.2".parse().unwrap(),
+            local_port: 40000,
+            remote_addr: "1.1.1.1".parse().unwrap(),
+            remote_port: 443,
+        };
+        let events = vec![
+            with(1, 50, 1, exec("/usr/bin/bash")),      // id 1
+            with(2, 60, 50, exec("/tmp/x")),            // id 2: child of 50
+            with(3, 60, 50, connect.clone()),           // id 3
+            with(4, 60, 50, EventData::ProcessExit {}), // id 4
+            with(5, 60, 50, connect),                   // id 5: pid reused
+            with(6, 70, 50, exec("/usr/bin/ls")),       // id 6: child of 50
+        ];
+        store.insert_events(session, &events, 256).unwrap();
+
+        let e3 = store.get_event(3).unwrap().unwrap();
+        assert_eq!((e3.id, e3.session), (3, session));
+        assert!(store.get_event(99).unwrap().is_none());
+        assert_eq!(store.exec_before(session, 60, 3).unwrap().unwrap().id, 2);
+        assert!(
+            store.exec_before(session, 60, 5).unwrap().is_none(),
+            "exited"
+        );
+        assert!(store.exec_before(session + 1, 60, 3).unwrap().is_none());
+        let life: Vec<i64> = store
+            .process_events(session, 60, 2)
+            .unwrap()
+            .iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(life, vec![2, 3, 4], "stops at the exit");
+        let kids: Vec<i64> = store
+            .child_execs(session, 50, 1, None)
+            .unwrap()
+            .iter()
+            .map(|e| e.id)
+            .collect();
+        assert_eq!(kids, vec![2, 6]);
+        assert_eq!(store.child_execs(session, 50, 1, Some(6)).unwrap().len(), 1);
+        let stored = store
+            .query_stored_events(&EventFilter {
+                limit: 2,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(stored.iter().map(|e| e.id).collect::<Vec<_>>(), vec![5, 6]);
     }
 
     #[test]

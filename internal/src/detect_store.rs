@@ -101,6 +101,10 @@ pub struct Alert {
 #[derive(Debug, Clone, Default)]
 pub struct AlertFilter {
     pub min_severity: Option<Severity>,
+    /// Rule id, or a prefix ending in `*` (`persistence.*`).
+    pub rule: Option<String>,
+    /// Only alerts whose last match is at or after this Unix time.
+    pub since: Option<u64>,
     /// Newest N by last match (0 = 50).
     pub limit: u32,
 }
@@ -609,7 +613,15 @@ impl Store {
         let mut out = Vec::new();
         for row in rows {
             let a = row?;
-            if severity_rank(&a.severity) >= min {
+            let rule_ok = match filter.rule.as_deref() {
+                None => true,
+                Some(p) => match p.strip_suffix('*') {
+                    Some(prefix) => a.rule_id.starts_with(prefix),
+                    None => a.rule_id == p,
+                },
+            };
+            let since_ok = filter.since.is_none_or(|t| a.last_seen_unix >= t);
+            if severity_rank(&a.severity) >= min && rule_ok && since_ok {
                 out.push(a);
                 if out.len() >= limit as usize {
                     break;
@@ -617,6 +629,28 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// Alerts whose evidence references `reference` (for example
+    /// `event #12`), newest first, at most 50.
+    pub fn alerts_referencing(&self, reference: &str) -> Result<Vec<AlertSummary>, StorageError> {
+        if !self.has_detection() {
+            return Ok(Vec::new());
+        }
+        let needle = serde_json::to_string(reference).map_err(StorageError::Serialize)?;
+        let pattern = format!(
+            "%\"reference\":{}%",
+            needle
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT {ALERT_COLUMNS} FROM alerts WHERE data LIKE ?1 ESCAPE '\\' \
+             ORDER BY last_seen DESC, id DESC LIMIT 50"
+        ))?;
+        let rows = stmt.query_map(params![pattern], alert_summary)?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn get_alert(&self, id: i64) -> Result<Option<Alert>, StorageError> {

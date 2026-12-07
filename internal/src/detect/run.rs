@@ -187,6 +187,7 @@ pub fn run(store: &mut Store, engine: &Engine, cfg: &Config) -> Result<Outcome, 
 mod tests {
     use super::*;
     use crate::config::Config;
+    use crate::detect_store::AlertFilter;
     use crate::event_store::SessionStart;
     use crate::testutil::TempDir;
     use atala_protocol::event::{Event, EventData, ParentSource, Process};
@@ -287,6 +288,36 @@ mod tests {
         assert_eq!(a.data.evidence.len(), 2);
         assert_eq!(store.list_alerts(&Default::default()).unwrap().len(), 2);
         assert!(store.last_detection_run().unwrap().is_some());
+
+        // Evidence lookup by reference, and list filters.
+        let refs: Vec<i64> = store
+            .alerts_referencing("event #2")
+            .unwrap()
+            .iter()
+            .map(|x| x.id)
+            .collect();
+        assert_eq!(refs, vec![a.summary.id]);
+        assert!(store.alerts_referencing("event #20").unwrap().is_empty());
+        assert!(store.alerts_referencing("event #").unwrap().is_empty());
+        let by_rule = |rule: &str| {
+            store
+                .list_alerts(&AlertFilter {
+                    rule: Some(rule.into()),
+                    ..Default::default()
+                })
+                .unwrap()
+                .len()
+        };
+        assert_eq!(by_rule("process.exec-from-temp"), 1);
+        assert_eq!(by_rule("process.*"), 2);
+        assert_eq!(by_rule("process.exec"), 0);
+        let since = store
+            .list_alerts(&AlertFilter {
+                since: Some(u64::MAX),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(since.is_empty());
     }
 
     #[test]

@@ -210,6 +210,44 @@ fn monitoring_check(state_dir: Option<&Path>) -> Check {
 }
 
 /// Run all checks. `config` is the result of loading configuration.
+/// Rules disabled with `atala rules disable`, from the database (empty if
+/// there is none yet or it cannot be read).
+pub fn stored_disabled_rules(paths: &HostPaths, cfg: &crate::config::Config) -> Vec<String> {
+    let euid = platform::current_uids().map(|(_, e)| e);
+    cfg.state_dir(paths, euid)
+        .and_then(|d| Store::open_read_only(&d).ok().flatten())
+        .and_then(|s| s.disabled_rule_ids().ok())
+        .unwrap_or_default()
+}
+
+/// Desktop notifications (ADR 0010): off by default; when on, whether a
+/// session bus socket is there. Nothing is sent.
+pub fn notifications_check(cfg: &crate::config::Config) -> Check {
+    if !cfg.alerts.desktop_notifications {
+        return check(
+            "notifications",
+            CheckStatus::Ok,
+            "disabled (alerts.desktop_notifications = false)",
+        );
+    }
+    match crate::notify::session_bus_address() {
+        Ok(addr) => check(
+            "notifications",
+            CheckStatus::Ok,
+            format!(
+                "enabled for new alerts of severity {} or higher; session bus {}",
+                cfg.alerts.notify_min_severity.name(),
+                addr.describe()
+            ),
+        ),
+        Err(e) => check(
+            "notifications",
+            CheckStatus::Degraded,
+            format!("enabled, but {e}"),
+        ),
+    }
+}
+
 pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> HealthReport {
     let mut checks = Vec::new();
     let euid = platform::current_uids().map(|(_, e)| e);
@@ -311,7 +349,11 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
         Ok(c) if !c.config.detection.enabled => {
             check("detection", CheckStatus::Ok, "disabled (detection.enabled = false)")
         }
-        Ok(c) => match crate::detect::load_engine(paths, &c.config) {
+        Ok(c) => match crate::detect::load_engine(
+            paths,
+            &c.config,
+            &stored_disabled_rules(paths, &c.config),
+        ) {
             Ok(engine) => {
                 let corr = engine
                     .rules()
@@ -325,7 +367,8 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
                         "{} rules loaded ({} signal, {corr} correlation; {} disabled, {} allowlist entries)",
                         engine.rules().len(),
                         engine.rules().len() - corr,
-                        c.config.detection.disabled_rules.len(),
+                        crate::detect::builtin_rules(paths).map_or(0, |all| all.len())
+                            - engine.rules().len(),
                         c.config.detection.allow.len()
                     ),
                 )
@@ -338,6 +381,10 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
             "configuration is invalid",
         ),
     });
+
+    if let Ok(c) = config {
+        checks.push(notifications_check(&c.config));
+    }
 
     checks.push(match std::fs::metadata(paths.path("/proc/net/tcp")) {
         Ok(_) => check("sockets", CheckStatus::Ok, "/proc/net readable"),

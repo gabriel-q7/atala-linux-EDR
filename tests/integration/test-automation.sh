@@ -307,7 +307,8 @@ test_cli_build() {
 
 atala() {
   [[ -n "${ATALA_BIN}" ]] || ATALA_BIN="$(cat "${TMP}/atala-bin")"
-  XDG_STATE_HOME="${TMP}/xdg-state" XDG_CONFIG_HOME="${TMP}/xdg-config" \
+  # No session bus: tests must never reach the real desktop.
+  DBUS_SESSION_BUS_ADDRESS="" XDG_STATE_HOME="${TMP}/xdg-state" XDG_CONFIG_HOME="${TMP}/xdg-config" \
     XDG_RUNTIME_DIR="${TMP}/xdg-run" "${ATALA_BIN}" "$@"
 }
 
@@ -353,6 +354,24 @@ test_cli_events_collect_with_synthetic_sensor() {
   fi
   atala events sessions --json | jq -e '.[0].counters.events_stored == 3
     and .[0].sensor.ring_drops == 5 and (.[0].end_reason | startswith("sensor stopped"))' >/dev/null
+  # events show: the connect belongs to the exec before it, in the same session.
+  atala events show 2 --json | jq -e '.event.id == 2 and .event.session == 1 and .program.id == 1
+    and .program.data.path == "/usr/bin/true" and ([.process_events[].id] == [1, 2, 3])
+    and .parent_program == null and .alerts == []' >/dev/null || {
+    echo "events show lacks the program context"
+    atala events show 2 --json
+    return 1
+  }
+  if atala events show 2 | grep -q $'\x1b'; then
+    echo "raw escape sequence in events show"
+    return 1
+  fi
+  local rc=0
+  atala events show 99 >/dev/null 2>&1 || rc=$?
+  [[ "${rc}" -eq 1 ]] || {
+    echo "missing event returned ${rc}"
+    return 1
+  }
 }
 
 test_sensor_probe_and_refusal() {
@@ -384,9 +403,9 @@ test_cli_usage_exit_codes() {
     return 1
   }
   rc=0
-  atala diagnostics >/dev/null 2>&1 || rc=$?
-  [[ "${rc}" -eq 3 ]] || {
-    echo "planned command returned ${rc}"
+  atala alerts --since 2w >/dev/null 2>&1 || rc=$?
+  [[ "${rc}" -eq 2 ]] || {
+    echo "invalid option value returned ${rc}"
     return 1
   }
 }
@@ -523,6 +542,63 @@ EOF_CFG
   HOME="${home}" atala rules test --config "${cfg}" | grep -q 'all passed'
 }
 
+# Runs after test_cli_detect_raises_explained_alerts and reuses its state.
+test_cli_rules_filters_diagnostics_notifications() {
+  local home="${TMP}/dhome" cfg="${TMP}/detect.toml" out="${TMP}/p5.json" rc=0
+  local rule="persistence.user-systemd-unit"
+  HOME="${home}" atala rules disable "${rule}" --reason "test: noisy" --config "${cfg}" | grep -q 'disabled'
+  HOME="${home}" atala rules --json --config "${cfg}" |
+    jq -e --arg r "${rule}" '(map(select(.id == $r))[0] | .enabled == false
+      and .disabled.disabled_by == "rules_disable" and .disabled.reason == "test: noisy")
+      and (map(select(.enabled)) | length == 27)' >/dev/null || {
+    echo "rules list does not show the disabled rule"
+    return 1
+  }
+  HOME="${home}" atala rules disable no.such-rule --config "${cfg}" >/dev/null 2>&1 || rc=$?
+  [[ "${rc}" -eq 1 ]] || {
+    echo "disabling an unknown rule returned ${rc}"
+    return 1
+  }
+  printf '[Service]\nExecStart=/bin/true\n' >"${home}/.config/systemd/user/other.service"
+  HOME="${home}" atala reconcile --config "${cfg}" --json >"${out}"
+  jq -e --arg r "${rule}" '.scan.changes >= 1
+    and ([.detection.alerts[].rule_id] | index($r) == null)' "${out}" >/dev/null || {
+    echo "a disabled rule raised an alert"
+    jq '.detection' "${out}"
+    return 1
+  }
+  HOME="${home}" atala diagnostics --json --config "${cfg}" >"${out}"
+  jq -e --arg r "${rule}" '.schema == "atala.cli-diagnostics/v1" and .storage.schema_version == 5
+    and .storage.rows.alerts == 2 and .storage.rows.rule_overrides == 1
+    and .detection.disabled_by_rules_disable == [$r] and .detection.fixtures.failures == 0
+    and (.health.checks | map(.name) | index("notifications") != null)' "${out}" >/dev/null || {
+    echo "diagnostics report is incomplete"
+    jq '{storage, detection}' "${out}"
+    return 1
+  }
+  local host
+  host="$(cat /proc/sys/kernel/hostname 2>/dev/null || true)"
+  if { [[ ${#host} -ge 4 ]] && grep -qiF -- "${host}" "${out}"; } ||
+    grep -qaF -e "${home}" -e "someone@" -e "updater.service" "${out}" ||
+    HOME="${home}" atala diagnostics --config "${cfg}" | grep -qaF -e "${home}" -e "${host:-@@}"; then
+    echo "home path, hostname, alert subject or file contents in diagnostics"
+    return 1
+  fi
+  HOME="${home}" atala rules enable "${rule}" --config "${cfg}" | grep -q 'enabled'
+  HOME="${home}" atala rules enable "${rule}" --config "${cfg}" | grep -q 'already enabled'
+  HOME="${home}" atala alerts --rule 'persistence.*' --since 1h --config "${cfg}" --json | jq -e 'length == 2' >/dev/null
+  HOME="${home}" atala alerts --rule "${rule}" --config "${cfg}" --json | jq -e 'length == 1' >/dev/null
+  HOME="${home}" atala alerts --rule 'network.*' --config "${cfg}" | grep -q 'No alerts match'
+  HOME="${home}" atala notifications --json --config "${cfg}" |
+    jq -e '.enabled == false and .min_severity == "medium" and .session_bus == null' >/dev/null
+  rc=0
+  HOME="${home}" atala notifications test --config "${cfg}" >/dev/null 2>&1 || rc=$?
+  [[ "${rc}" -eq 1 ]] || {
+    echo "notifications test without a session bus returned ${rc}"
+    return 1
+  }
+}
+
 # --- repository checks -------------------------------------------------------------------
 test_check_repo() {
   "${AUTO}/development/check-repo.sh"
@@ -573,12 +649,13 @@ if have cargo; then
     skip "atala events collect end-to-end" "python3 not installed"
   fi
   t "atala-sensor probe works unprivileged; run refuses without the eBPF object" test_sensor_probe_and_refusal
-  t "atala uses exit 2 for usage errors and 3 for planned commands" test_cli_usage_exit_codes
+  t "atala uses exit 2 for usage errors" test_cli_usage_exit_codes
   t "atala inventory --json reports every source with explicit coverage" test_cli_inventory_json
   t "atala inventory never stores or prints command-line arguments" test_cli_inventory_excludes_command_lines
   t "atala inventory snapshot stores private files and a single baseline" test_cli_snapshots_private_and_baseline
   t "atala reconcile records persistence, SSH key and executable changes without contents" test_cli_reconcile_detects_persistence_changes
   t "atala detect raises explained, deduplicated alerts and honours the allowlist" test_cli_detect_raises_explained_alerts
+  t "atala rules disable/enable, alert filters, diagnostics (redacted) and notifications" test_cli_rules_filters_diagnostics_notifications
 else
   skip "atala CLI end-to-end tests" "cargo not installed"
 fi

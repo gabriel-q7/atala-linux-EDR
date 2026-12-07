@@ -55,6 +55,7 @@ window. It is `false` in [configs/atala.example.toml](../configs/atala.example.t
 | Recorded changes: category, path, kind, before/after values of the fields above | Change history | 3 **[Implemented]** |
 | Alerts: rule id and text, subject (a path or inventory key), first/last seen, count, score terms, and up to 20 evidence items. Evidence copies the fields of the stored event, change or snapshot record listed above (paths, `comm`, IDs, addresses, ports, digests, verdicts) and nothing beyond them | Explainability | 4 **[Implemented]** |
 | Detection signals (rule matches kept for correlation) and per-run counters | Correlation, showing what ran | 4 **[Implemented]** |
+| Rules disabled with `atala rules disable`: rule id, reason, time | Tuning | 5 **[Implemented]** |
 
 ## 9.4 Retention
 
@@ -78,7 +79,20 @@ Root uses `/var/lib/atala`. Delete all stored data with
 collector exits. In later phases retention will be enforced by `atalad` for
 the system-wide database.
 
-## 9.5 Development automation
+## 9.5 Diagnostics and notifications [Implemented]
+
+- `atala diagnostics` prints versions, settings, counts, run times, drop
+  counters, rule states and health checks. It leaves out event contents,
+  alert subjects, inventory records, allowlist subjects, command lines, the
+  hostname and user names. Every path under the home directory is shown as
+  `~`. It writes nothing. An automated test checks its output for the home
+  path, the hostname and file contents. Review it before sharing anyway.
+- Desktop notifications are off by default (`alerts.desktop_notifications`).
+  When on, they go only to the invoking user's own session bus and show the
+  alert id, severity, rule title and subject (usually a path). The desktop's
+  notification server may keep its own history, outside Atala's retention.
+
+## 9.6 Development automation
 
 Automation scripts follow the same rules [Implemented]:
 

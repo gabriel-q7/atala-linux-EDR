@@ -29,18 +29,36 @@ use rule::{Rule, RuleInfo, RuleKind, step_matches};
 
 /// Built-in rules plus the configured allowlist and disabled rules. `~/`
 /// in rules and allowlist entries is the invoking user's home.
+///
+/// `also_disabled` are rules disabled with `atala rules disable` (stored in
+/// Atala's database). Ids that no built-in rule has are ignored there, so a
+/// rule removed in a later version does not break detection; in the
+/// configuration file they are an error.
 pub fn load_engine(
     paths: &crate::platform::HostPaths,
     cfg: &config::Config,
+    also_disabled: &[String],
 ) -> Result<Engine, String> {
-    let home = paths.home().map(|h| paths.host_display(h));
-    let rules = builtin::load(home.as_deref())?;
+    let rules = builtin_rules(paths)?;
     for id in &cfg.detection.disabled_rules {
         if !rules.iter().any(|r| &r.info.id == id) {
             return Err(format!("detection.disabled_rules: unknown rule '{id}'"));
         }
     }
-    Engine::new(rules, &cfg.detection, home.as_deref())
+    let mut detection = cfg.detection.clone();
+    for id in also_disabled {
+        if rules.iter().any(|r| &r.info.id == id) && !detection.disabled_rules.contains(id) {
+            detection.disabled_rules.push(id.clone());
+        }
+    }
+    let home = paths.home().map(|h| paths.host_display(h));
+    Engine::new(rules, &detection, home.as_deref())
+}
+
+/// Every built-in rule, enabled or not, with `~/` resolved.
+pub fn builtin_rules(paths: &crate::platform::HostPaths) -> Result<Vec<Rule>, String> {
+    let home = paths.home().map(|h| paths.host_display(h));
+    builtin::load(home.as_deref())
 }
 
 /// Where a fact comes from.

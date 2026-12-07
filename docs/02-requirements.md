@@ -50,7 +50,7 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 | FR-DET-4 | Produce an explainable risk score listing contributing factors. | 4 — **[Implemented]** (base, package activity, allowlist, correlation bonus; every term stored with its reason) |
 | FR-ALR-1 | Every alert names the rule, the evidence events and the reason. | 4 — **[Implemented]** (rule text, evidence references, score terms, benign causes) |
 | FR-ALR-2 | Alerts are viewable in the CLI (`atala alerts`, `atala alerts show <id>`). | 5 — **[Implemented]** early, in Phase 4 |
-| FR-ALR-3 | Optional desktop notifications via D-Bus, disabled by default. | 5 |
+| FR-ALR-3 | Optional desktop notifications via D-Bus, disabled by default. | 5 — **[Implemented]** (new alerts at or above `alerts.notify_min_severity`, at most 5 per run; ADR 0010) |
 
 ### CLI
 
@@ -59,8 +59,8 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 | FR-CLI-1 | `atala version` and `atala status`. | 0 — **[Implemented]** |
 | FR-CLI-2 | `atala health`, `inventory`, `config validate`. | 1 — **[Implemented]** |
 | FR-CLI-3 | `atala events` (+ `collect`, `sessions`). | 2 — **[Implemented]** |
-| FR-CLI-4 | `atala alerts`, `alerts show <id>`, `rules list`. | 4 — **[Implemented]** (plus `detect`, `rules show`, `rules test`) |
-| FR-CLI-5 | `atala diagnostics`. | 5 |
+| FR-CLI-4 | `atala alerts`, `alerts show <id>`, `rules list`. | 4 — **[Implemented]** (plus `detect`, `rules show`, `rules test`); Phase 5 adds `events show <id>`, `alerts --rule/--since`, `rules disable/enable` |
+| FR-CLI-5 | `atala diagnostics`. | 5 — **[Implemented]** (home paths shown as `~`; no hostname, user names or record contents) |
 | FR-CLI-6 | No CLI command may imply or perform remediation. | all — **[Implemented]** (unit test) |
 
 ## 2.2 Non-functional requirements

@@ -15,11 +15,16 @@ pub mod hashing;
 pub mod health;
 pub mod integrity;
 pub mod inventory;
+pub mod notify;
 pub mod platform;
+pub mod rule_state;
 pub mod storage;
 pub mod time;
 pub mod watch;
 pub mod watch_store;
+
+/// The event and IPC schema, for callers that inspect stored events.
+pub use atala_protocol as protocol;
 
 /// Event kinds that can be stored and filtered (`atala events --kind`).
 pub fn event_kinds() -> &'static [&'static str] {

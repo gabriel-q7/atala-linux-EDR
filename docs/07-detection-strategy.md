@@ -75,6 +75,11 @@ records, the rule's rationale and its documented benign causes.
   for correlation.
 - Evaluation runs when `atala detect` or `atala reconcile` runs, not in real
   time.
+- Optional desktop notifications (off by default) announce new alerts at or
+  above `alerts.notify_min_severity`, at most 5 per run
+  ([ADR 0010](../adr/0010-cli-inspection-notifications.md)).
+- `atala alerts --rule ID --since 24h` filters the list; `atala events show
+  ID` shows an event with its process context and the alerts citing it.
 
 ## 7.6 Known limitations
 
@@ -95,7 +100,8 @@ records, the rule's rationale and its documented benign causes.
 - Containers and namespaces complicate path and PID attribution.
 - Rules produce false positives on developer workstations (temporary and
   hidden directories, shell startup edits). Tuning with
-  `detection.allow` and `detection.disabled_rules` is expected.
+  `detection.allow`, `detection.disabled_rules` or `atala rules disable` is
+  expected.
 - Dropped events (backpressure) are blind spots. They are counted
   (`atala events sessions`), not hidden.
 

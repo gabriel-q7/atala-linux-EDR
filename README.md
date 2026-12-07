@@ -23,8 +23,10 @@ Observe → Collect → Normalize → Analyze → Alert
 > the newest snapshot against the baseline, and raise explainable,
 > deduplicated alerts ([ADR 0009](adr/0009-detection-engine.md)). Detection
 > runs on demand and after each reconciliation, not in real time, and has
-> been checked with synthetic fixtures only. There are no desktop
-> notifications yet. `atala status` says what is active.
+> been checked with synthetic fixtures only. Phase 5 adds event inspection,
+> rule enable/disable, `atala diagnostics` and optional desktop
+> notifications, off by default ([ADR 0010](adr/0010-cli-inspection-notifications.md)).
+> `atala status` says what is active.
 > Atala does not, and will never claim to, detect every threat or provide
 > complete protection.
 
@@ -56,8 +58,8 @@ Observe → Collect → Normalize → Analyze → Alert
 | Persistence monitoring (systemd, autostart, shell startup, cron, SSH keys, sensitive config) with periodic reconciliation | Implemented (Phase 3); tested with fixtures and on one pacman host |
 | Executable integrity against the package database (pacman SHA-256, dpkg MD5; rpm unsupported) | Implemented (Phase 3); dpkg tested with fixtures only |
 | Detection engine: declarative rules, baseline comparison, correlation, explainable scores, deduplicated alerts | Implemented (Phase 4); synthetic fixtures and an end-to-end CLI test only |
-| `atala` CLI | `status`, `health`, `inventory`, `events`, `reconcile`, `changes`, `integrity`, `detect`, `alerts`, `rules`, `config validate`, `version`, `help` |
-| Desktop notifications, diagnostics | Planned (Phase 5) |
+| `atala` CLI | `status`, `health`, `inventory`, `events`, `reconcile`, `changes`, `integrity`, `detect`, `alerts`, `rules`, `notifications`, `diagnostics`, `config validate`, `version`, `help` |
+| Event inspection, alert filters, rule enable/disable, diagnostics, optional D-Bus desktop notifications | Implemented (Phase 5); notifications tested on one Xfce desktop |
 
 ## Quick start
 
