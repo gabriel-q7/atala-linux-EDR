@@ -33,10 +33,10 @@ configuration or loads eBPF programs.**
 | `development/format.sh` | shfmt + rustfmt; `--check` (default) or `--write` | `--write` only |
 | `development/lint.sh` | `bash -n`, ShellCheck, Clippy; `--strict` fails on skipped tools | no |
 | `development/check-repo.sh` | Structure, naming, script conventions, JSON/TOML, links, ADR sections, secrets | no |
-| `testing/run-tests.sh` | Runs suites (unit, automation, security, quality, performance), records per-test evidence | writes `results/tests/` |
+| `testing/run-tests.sh` | Runs suites (unit, automation, security, quality, performance, integration), records per-test evidence | writes `results/tests/` |
 | `testing/security-checks.sh` | Static privilege checks: process spawning, signals, privilege changes, file writes, network code, `unsafe`, eBPF program types against reviewed call sites (TAP) | no |
 | `testing/test-vm.sh` | Disposable QEMU/KVM overlays, snapshots, isolated command line; `--dry-run`, guarded `revert` | writes `results/vm/` |
-| `testing/test-sensor-vm.sh` | Boots a kernel in KVM with a minimal initramfs and tests `atala-sensor` as root inside the guest (probe, run, or storm mode: idle CPU/RSS and exec-flood event accounting); no network, no disk; `--dry-run` | writes `results/vm/sensor-test-*` |
+| `testing/test-sensor-vm.sh` | Boots a kernel in KVM with a minimal initramfs and tests `atala-sensor` as root inside the guest (probe, run, storm or e2e mode: storm measures idle CPU/RSS and exec-flood event accounting; e2e runs collector, sensor and detection together); no network, no disk; `--dry-run` | writes `results/vm/sensor-test-*` |
 | `evidence/collect-system-info.sh` | Run metadata JSON | optional file |
 | `evidence/generate-manifest.sh` | Create/verify `manifest.sha256` | writes manifest |
 | `evidence/collect-diagnostics.sh` | eBPF indicators, filtered kernel log, Atala service logs | writes `results/diagnostics/` |

@@ -7,7 +7,7 @@
 | Unit | Logic in isolation (CLI parsing, schema, framing, decoding, normalization, collector with real Unix sockets, storage, rule loading, glob matching, scoring, correlation, detection runs on a real database, D-Bus marshalling and a fake bus, rule overrides, event context, diagnostics redaction) | Host, `cargo test` | [Implemented] |
 | Rule fixtures | Every rule ships synthetic facts that must and must not match; run by `cargo test` and `atala rules test` | Host | [Implemented] Phase 4 (29 rules, 83 fixtures) |
 | Automation | Behaviour of Bash automation (exit codes, JSON shape, privacy, manifests) | Host, unprivileged, temp dirs | [Implemented] |
-| Integration | Components together; anything touching the kernel (eBPF load/attach, IPC with real peers) | **KVM/QEMU VM** (`make test-sensor-vm`) | [Implemented] Phase 2: probe and run mode passed on kernel 6.12 |
+| Integration | Components together; anything touching the kernel (eBPF load/attach, IPC with real peers) | **KVM/QEMU VM** (`make test-sensor-vm`, `make test-integration`) | [Implemented] Phase 2: probe and run mode passed on kernel 6.12. `--mode e2e`: the unprivileged collector, the sensor over the socket, then `atala detect` and `atala alerts` in the guest; passed on 6.12 (2026-12-07) |
 | Integration (no kernel) | Persistence reconcile and integrity end-to-end: real `atala` binary, isolated `XDG_*` state, throwaway `HOME` and executables directory, read-only reads of the host | Host, unprivileged (`tests/integration/test-automation.sh`) | [Implemented] Phase 3; Phase 4 adds `atala detect`/`alerts` on persistence changes with an allowlisted file; Phase 5 adds `events show` on synthetic sensor events, `rules disable/enable`, alert filters, redacted `diagnostics`, and `notifications` with no session bus; persistence atomics in a VM [Planned] (ADR 0007) |
 | End-to-end | Install → run → synthetic activity → alert visible in CLI | VM | [Planned] Phase 7 (needs an installation) |
 | Security | Static privilege checks (`security-checks.sh`: spawning, signals, privilege changes, file writes, network code, `unsafe`, eBPF program types); hostile IPC input over real sockets; peer checks on both ends; terminal escaping | Host (`make test-security`) | [Implemented] Phase 6 |
@@ -24,11 +24,14 @@ make test-security   # static checks + IPC/peer/framing tests
 make test-quality    # rule fixtures + benign scenarios
 make test-performance  # short ingest benchmark (about a minute)
 make test-sensor-storm # kernel event loss in a KVM guest (needs make sensor)
+make test-integration  # sensor → collector → detect in a KVM guest, with evidence
 automation/testing/run-tests.sh --help
 ```
 
-Suites that do not exist yet (`integration`, `e2e`) are rejected by the
-runner as "not implemented" rather than reported as passing.
+The `e2e` suite (install → activity → alert) does not exist yet and is
+rejected by the runner as "not implemented" rather than reported as
+passing. `integration` records a SKIP with the reason when KVM or a sensor
+with the eBPF object is missing.
 
 ## 8.2 Isolation rules
 

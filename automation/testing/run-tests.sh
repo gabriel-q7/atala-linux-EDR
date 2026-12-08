@@ -15,11 +15,13 @@
 #                framing and peer-credential tests (Phase 6)
 #   quality      Rule fixtures and the benign-scenario corpus (Phase 6)
 #   performance  Collector ingest benchmark with synthetic load (Phase 6)
+#   integration  Sensor → collector → detect in a KVM guest
+#                (test-sensor-vm.sh --mode e2e); skipped with a reason when
+#                KVM or an atala-sensor with the eBPF object is missing
 #   all          unit + automation + the static security checks
 #
-# Kernel tests run in a VM with test-sensor-vm.sh, not here. Integration and
-# e2e suites are planned and are reported as "not implemented" rather than
-# as passing.
+# The e2e suite (install → activity → alert) is planned and is reported as
+# "not implemented" rather than as passing.
 
 set -Eeuo pipefail
 
@@ -33,7 +35,8 @@ usage() {
 Usage: run-tests.sh [--suite NAME] [--no-evidence] [--output-dir DIR] [--help]
 
 Options:
-  --suite NAME      unit, automation, security, quality, performance or all
+  --suite NAME      unit, automation, security, quality, performance,
+                    integration or all
                     (default: all = unit + automation + static security checks).
                     performance builds release binaries and takes about a minute.
   --no-evidence     Print results only; do not write an evidence directory.
@@ -79,8 +82,9 @@ case "${suite}" in
   security) suites=(security-static security-ipc) ;;
   quality) suites=(quality) ;;
   performance) suites=(performance) ;;
+  integration) suites=(integration) ;;
   all) suites=(unit automation security-static) ;;
-  integration | e2e)
+  e2e)
     die "${EXIT_FAILURE}" "Suite '${suite}' is planned but not implemented yet (see docs/08-testing-strategy.md)"
     ;;
   *) usage_error "Unknown suite: ${suite}" ;;
@@ -160,6 +164,47 @@ run_security_ipc() {
     oversized_frame full_queue escape
 }
 
+# Whole pipeline in a KVM guest. Uses the release build when its sensor has
+# the eBPF object (make sensor builds debug; build-sensor.sh --release builds
+# release), otherwise the debug build.
+run_integration() {
+  local log="${work}/logs/integration.log" rc=0 profile="" line
+  local vm_script="${ATALA_ROOT}/automation/testing/test-sensor-vm.sh"
+  for p in release debug; do
+    if [[ -x "${ATALA_ROOT}/target/${p}/atala-sensor" ]] &&
+      "${ATALA_ROOT}/target/${p}/atala-sensor" version | grep -q 'eBPF object: embedded'; then
+      profile="${p}"
+      break
+    fi
+  done
+  if [[ -z "${profile}" ]]; then
+    record integration "pipeline in a KVM guest # needs an atala-sensor with the eBPF object (make sensor)" skip
+    return
+  fi
+  if [[ ! -r /dev/kvm || ! -w /dev/kvm ]] || ! have qemu-system-x86_64 || ! have cpio || ! have setpriv; then
+    record integration "pipeline in a KVM guest # needs a usable /dev/kvm, qemu-system-x86_64, cpio and setpriv" skip
+    return
+  fi
+  require_cmd cargo
+  log_info "Running integration suite (test-sensor-vm.sh --mode e2e, ${profile} build)"
+  local flags=()
+  [[ "${profile}" == "release" ]] && flags=(--release)
+  (cd "${ATALA_ROOT}" && cargo build --quiet --locked -p atala "${flags[@]}") >"${log}" 2>&1 || rc=$?
+  if ((rc == 0)); then
+    ATALA_VM_DIR="${work}/vm" "${vm_script}" --mode e2e --sensor "${ATALA_ROOT}/target/${profile}/atala-sensor" \
+      >>"${log}" 2>&1 || rc=$?
+  fi
+  while IFS= read -r line; do
+    case "${line}" in
+      "PASS "*) record integration "${line#PASS }" pass ;;
+      "FAIL "*) record integration "${line#FAIL }" fail ;;
+    esac
+  done < <(grep -E '^(PASS|FAIL) ' "${log}" || true)
+  if ((rc != 0)) && ! grep -q '^FAIL ' "${log}"; then
+    record integration "test-sensor-vm.sh --mode e2e (exit ${rc})" fail
+  fi
+}
+
 run_quality() { cargo_suite quality -p atala-core -- detect::; }
 
 # Short ingest benchmark: every event sent must be stored or counted as a drop.
@@ -187,6 +232,7 @@ for s in "${suites[@]}"; do
     security-ipc) run_security_ipc ;;
     quality) run_quality ;;
     performance) run_performance ;;
+    integration) run_integration ;;
   esac
 done
 

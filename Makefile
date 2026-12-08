@@ -67,7 +67,7 @@ check-repo: ## Repository structure, naming, links, JSON/TOML and ADR checks
 	@$(AUTO)/development/check-repo.sh
 
 ##@ Sensor (Phase 2)
-.PHONY: sensor sensor-check sensor-probe test-sensor-vm test-sensor-storm
+.PHONY: sensor sensor-check sensor-probe test-sensor-vm test-sensor-storm test-sensor-e2e
 sensor: ## Build the eBPF object and embed it in atala-sensor (nightly + bpf-linker)
 	@$(AUTO)/development/build-sensor.sh
 
@@ -84,8 +84,12 @@ test-sensor-vm: ## Kernel test of atala-sensor in a disposable KVM guest (no net
 test-sensor-storm: ## Event-loss and sensor CPU/RSS test in a KVM guest (needs make sensor)
 	@$(AUTO)/testing/test-sensor-vm.sh --mode storm
 
+test-sensor-e2e: ## Sensor -> collector -> detect in a KVM guest (needs make sensor)
+	@cargo build --quiet --locked -p atala
+	@$(AUTO)/testing/test-sensor-vm.sh --mode e2e
+
 ##@ Tests and evidence
-.PHONY: test test-unit test-automation test-quick test-security test-quality test-performance
+.PHONY: test test-unit test-automation test-quick test-security test-quality test-performance test-integration
 .PHONY: diagnostics benchmark benchmark-ingest report summary
 test: ## Run all suites and write evidence under results/tests/
 	@$(AUTO)/testing/run-tests.sh --suite all
@@ -107,6 +111,9 @@ test-quality: ## Rule fixtures and benign-scenario false-positive corpus, with e
 
 test-performance: ## Short collector ingest benchmark (event accounting), with evidence
 	@$(AUTO)/testing/run-tests.sh --suite performance
+
+test-integration: ## Whole pipeline in a KVM guest, with evidence (skips without KVM/eBPF object)
+	@$(AUTO)/testing/run-tests.sh --suite integration
 
 diagnostics: ## Collect kernel/eBPF diagnostics under results/diagnostics/
 	@$(AUTO)/evidence/collect-diagnostics.sh

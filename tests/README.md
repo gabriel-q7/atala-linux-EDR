@@ -17,7 +17,7 @@ Test strategy: [docs/08-testing-strategy.md](../docs/08-testing-strategy.md).
 | `internal/protocol/src/**`, `sensor/rust/src/**` `#[cfg(test)]` | Event schema, framing (incl. pseudo-random input), raw decoding, normalization and lineage, tracefs parsing, kernel probe, sensor options and peer check | [Implemented] |
 | [integration/test-automation.sh](integration/test-automation.sh) | Behaviour tests of the automation scripts and end-to-end tests of the `atala` CLI with isolated `XDG_*` state (TAP output) | [Implemented] |
 | `unit/` | Cross-crate unit test helpers, if ever needed | [Planned] |
-| [automation/testing/test-sensor-vm.sh](../automation/testing/test-sensor-vm.sh) (`make test-sensor-vm`, `make test-sensor-storm`) | Sensor in a KVM guest: probe, run and storm mode [Implemented, passed on kernel 6.12] | Phases 2 and 6 |
+| [automation/testing/test-sensor-vm.sh](../automation/testing/test-sensor-vm.sh) (`make test-sensor-vm`, `make test-sensor-storm`, `make test-integration`) | Sensor in a KVM guest: probe, run and storm mode; e2e mode runs the unprivileged collector, the sensor over the socket and `atala detect` in the guest [Implemented, passed on kernel 6.12] | Phases 2 and 6 |
 | `e2e/` | Install → synthetic activity in a VM → alert | [Planned] Phase 7 (needs an installation; the CLI path to an alert is covered by `test-automation.sh`) |
 | [atomic/curated.toml](atomic/curated.toml) | Allowlist of Atomic Red Team atomics (pinned commit, SHA-256, overrides, expected outcome per phase including Phase 4 rule ids); see [ADR 0007](../adr/0007-atomic-red-team-scenarios.md) | List [Implemented]; runner [Planned] |
 

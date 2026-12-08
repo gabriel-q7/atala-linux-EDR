@@ -46,6 +46,18 @@ All notable changes to this project are documented here. The format follows
   `test-sensor-storm`.
 - ADR 0011.
 
+- `test-sensor-vm.sh --mode e2e` (`make test-sensor-e2e`, `run-tests.sh
+  --suite integration`, `make test-integration`): runs the whole pipeline in
+  a KVM guest.
+  1. `atala events collect` runs as uid 1000.
+  2. The sensor connects to its socket as root and drops to `nobody`.
+  3. The guest generates benign activity, including a copy of `true` run
+     from `/tmp`.
+  4. `atala detect` and `atala alerts` run as the same user.
+
+  The test checks the session, counters, events, privilege drops and the
+  `process.exec-from-temp` alert.
+
 ### Fixed — Phase 6
 
 - `process.exec-from-memory` missed memfd names that contain `/`, such as

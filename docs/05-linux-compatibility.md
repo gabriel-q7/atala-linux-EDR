@@ -90,6 +90,9 @@ target (recent LTS kernel, BTF, BPF LSM available). Installing `bpftool` and
   it. Probe and run mode passed on 6.12.117 (2026-12-06).
 - [Implemented] `--mode storm` (Phase 6) adds an idle run and an exec
   flood with default and minimal buffers; passed on 6.12.117 (2026-12-07).
+- [Implemented] `--mode e2e`: the collector as an unprivileged guest user,
+  the sensor connected to its socket, and detection in the guest; passed
+  on 6.12.117 (2026-12-07).
 - [Planned] Repeat with guest kernels 5.15 and 6.1 and other distributions;
   record results in the matrices.
 - Each compatibility run produces an evidence directory (host discovery

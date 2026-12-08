@@ -22,6 +22,12 @@
 #          read or counted as a ring drop, that every emitted event was
 #          written, that lost execs are covered by the drop counters, and
 #          records the sensor's CPU time and peak RSS.
+#   e2e    The whole pipeline in the guest: `atala events collect` runs as an
+#          unprivileged user (uid 1000), the sensor connects to its socket as
+#          root and drops to nobody, the guest runs benign activity including
+#          a program copied to /tmp, then `atala detect` and `atala alerts`
+#          run as that user. Checks the session, counters, events and the
+#          expected alert.
 
 set -Eeuo pipefail
 
@@ -37,6 +43,8 @@ Options:
                    binary has an embedded eBPF object, otherwise probe.
   --execs N        storm mode: /bin/true executions per sensor run
                    (default: 3000).
+  --atala PATH     e2e mode: atala binary (default: atala next to the sensor
+                   binary).
   --sensor PATH    atala-sensor binary (default: target/debug/atala-sensor).
   --kernel PATH    Kernel image (default: /boot/vmlinuz-$(uname -r) or the
                    newest readable /boot/vmlinuz*).
@@ -63,6 +71,7 @@ kernel=""
 memory=512
 timeout_s=120
 execs=3000
+atala_bin=""
 while (($# > 0)); do
   case "$1" in
     --mode)
@@ -85,6 +94,10 @@ while (($# > 0)); do
       execs="${2:-}"
       shift
       ;;
+    --atala)
+      atala_bin="${2:-}"
+      shift
+      ;;
     --timeout)
       timeout_s="${2:-}"
       shift
@@ -99,7 +112,7 @@ while (($# > 0)); do
   shift
 done
 
-case "${mode}" in auto | probe | run | storm) ;; *) usage_error "--mode must be auto, probe, run or storm" ;; esac
+case "${mode}" in auto | probe | run | storm | e2e) ;; *) usage_error "--mode must be auto, probe, run, storm or e2e" ;; esac
 if [[ ! "${execs}" =~ ^[0-9]+$ ]] || ((execs < 100 || execs > 100000)); then
   usage_error "--execs must be a number between 100 and 100000"
 fi
@@ -126,12 +139,18 @@ fi
 if [[ "${mode}" == "auto" ]]; then
   if "${sensor}" version | grep -q 'eBPF object: embedded'; then mode="run"; else mode="probe"; fi
 fi
-if [[ "${mode}" == "run" || "${mode}" == "storm" ]] && ! "${sensor}" version | grep -q 'eBPF object: embedded'; then
+if [[ "${mode}" == "run" || "${mode}" == "storm" || "${mode}" == "e2e" ]] && ! "${sensor}" version | grep -q 'eBPF object: embedded'; then
   die "${EXIT_FAILURE}" "--mode ${mode} needs an atala-sensor built with 'make sensor'"
 fi
 # An idle run of 20 s, two storm runs of 30 s each, plus boot.
 if [[ "${mode}" == "storm" ]] && ((timeout_s < 180)); then
   timeout_s=180
+fi
+
+if [[ "${mode}" == "e2e" ]]; then
+  atala_bin="${atala_bin:-$(dirname "${sensor}")/atala}"
+  [[ -x "${atala_bin}" ]] || die "${EXIT_FAILURE}" "atala binary not found: ${atala_bin} (build it, or use --atala PATH)"
+  require_cmd setpriv
 fi
 
 out_dir="${ATALA_VM_DIR:-${ATALA_ROOT}/results/vm}/sensor-test-$(utc_stamp)"
@@ -165,12 +184,22 @@ for tool in bash mount ip sleep true cat; do
   copy_with_libs "${path}"
 done
 copy_with_libs "${sensor}"
+if [[ "${mode}" == "e2e" ]]; then
+  # setpriv runs the collector and CLI as uid 1000; the others prepare its
+  # home and runtime directory.
+  for tool in setpriv mkdir chmod chown; do
+    path="$(type -P "${tool}")" || die "${EXIT_MISSING_DEP}" "Required command not found: ${tool}"
+    copy_with_libs "${path}"
+  done
+  copy_with_libs "${atala_bin}"
+  [[ "$(basename "${atala_bin}")" == "atala" ]] || mv "${root}/bin/$(basename "${atala_bin}")" "${root}/bin/atala"
+fi
 if [[ "$(basename "${sensor}")" != "atala-sensor" ]]; then
   mv "${root}/bin/$(basename "${sensor}")" "${root}/bin/atala-sensor"
 fi
 
-printf 'root:x:0:0:root:/:/bin/bash\nnobody:x:65534:65534:nobody:/:/bin/false\n' >"${root}/etc/passwd"
-printf 'root:x:0:\nnobody:x:65534:\n' >"${root}/etc/group"
+printf 'root:x:0:0:root:/:/bin/bash\nnobody:x:65534:65534:nobody:/:/bin/false\natala:x:1000:1000:atala:/home/atala:/bin/bash\n' >"${root}/etc/passwd"
+printf 'root:x:0:\nnobody:x:65534:\natala:x:1000:\n' >"${root}/etc/group"
 printf 'passwd: files\ngroup: files\n' >"${root}/etc/nsswitch.conf"
 
 cat >"${root}/init" <<'EOF'
@@ -256,6 +285,65 @@ if [ "${mode}" = storm ]; then
     echo "ATALA-STORM-STATS ring_kib=${ring} ${stats}" >"${out}"
     : >"${log}"
   done
+elif [ "${mode}" = e2e ]; then
+  rc=0
+  mkdir -p /home/atala /run/user/1000
+  chown 1000:1000 /home/atala /run/user/1000
+  chmod 700 /home/atala /run/user/1000
+  # Unprivileged user: no groups, no capabilities (setuid from root clears
+  # them), no_new_privs.
+  as_user() {
+    HOME=/home/atala XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS= \
+      setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs "$@"
+  }
+  sock=/run/user/1000/atala/sensor.sock
+  as_user /bin/atala events collect --sensor-uid 0 --duration 16 \
+    >/tmp/collect.out 2>/tmp/collect.err &
+  collector=$!
+  i=0
+  while [ ! -S "${sock}" ] && [ "${i}" -lt 50 ]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  # $collector is the subshell running as_user; report the atala process.
+  for dir in /proc/[0-9]*; do
+    read -r comm <"${dir}/comm" 2>/dev/null || continue
+    [ "${comm}" = atala ] || continue
+    while read -r key value _; do
+      [ "${key}" = "Uid:" ] && echo "ATALA-E2E-COLLECTOR-UID ${value}" >"${out}"
+    done <"${dir}/status"
+  done
+  /bin/atala-sensor run --socket "${sock}" --collector-uid 1000 \
+    --sources process_exec,process_exit,network --duration 10 --user nobody 2>/dev/ttyS0 &
+  sensor=$!
+  sleep 3
+  /bin/true
+  # Benign stand-in for a dropped payload: a copy of true run from /tmp,
+  # once as root and once as the user.
+  cat /bin/true >/tmp/payload
+  chmod 755 /tmp/payload
+  /tmp/payload
+  as_user /tmp/payload
+  /bin/bash -c 'exec 3<>/dev/tcp/127.0.0.1/9' 2>/dev/null
+  wait "${sensor}" || rc=1
+  wait "${collector}" || rc=1
+  {
+    echo "ATALA-E2E-BEGIN collect"
+    cat /tmp/collect.out /tmp/collect.err
+    echo "ATALA-E2E-END collect"
+    echo "ATALA-E2E-BEGIN sessions"
+    as_user /bin/atala events sessions --json || rc=1
+    echo "ATALA-E2E-END sessions"
+    echo "ATALA-E2E-BEGIN events"
+    as_user /bin/atala events --limit 1000 --json || rc=1
+    echo "ATALA-E2E-END events"
+    echo "ATALA-E2E-BEGIN detect"
+    as_user /bin/atala detect --json || rc=1
+    echo "ATALA-E2E-END detect"
+    echo "ATALA-E2E-BEGIN alerts"
+    as_user /bin/atala alerts --json || rc=1
+    echo "ATALA-E2E-END alerts"
+  } >"${out}" 2>/dev/ttyS0
 elif [ "${mode}" = run ]; then
   /bin/atala-sensor run --stdout --sources process_exec,process_exit,network \
     --duration 8 --user nobody >"${out}" 2>/dev/ttyS0 &
@@ -332,6 +420,35 @@ if [[ "${mode}" == "probe" ]]; then
   if have jq; then
     check "offsets resolved for all sources" jq -e '.plan.enabled == ["process_exec","process_exit","network"] and (.plan.disabled | length == 0)' <<<"${json}"
     printf 'config_map=%s\n' "$(jq -c '.plan.config' <<<"${json}")" >>"${summary}"
+  fi
+elif [[ "${mode}" == "e2e" ]]; then
+  require_cmd jq
+  # section <name>: text between the ATALA-E2E markers, without CRs.
+  section() { tr -d '\r' <"${output}" | sed -n "/^ATALA-E2E-BEGIN $1\$/,/^ATALA-E2E-END $1\$/p" | sed '1d;$d'; }
+  section_matches() { section "$1" | jq -e "$2"; }
+  collector_unprivileged() { tr -d '\r' <"${output}" | grep -qE '^ATALA-E2E-COLLECTOR-UID 1000$'; }
+  check "collector ran as uid 1000" collector_unprivileged
+  check "one sensor session from uid 0 with three sources" section_matches sessions \
+    'length == 1 and .[0].peer_uid == 0 and (.[0].sources | length == 3)'
+  check "session ended by the sensor" section_matches sessions '.[0].end_reason | startswith("sensor stopped")'
+  check "events stored, nothing rejected or dropped" section_matches sessions \
+    '.[0].counters | .events_stored > 0 and .rejected == 0 and .collector_drops == 0 and .storage_drops == 0'
+  check "no ring or queue drops reported by the sensor" section_matches sessions \
+    '.[0].sensor | .ring_drops == 0 and .queue_drops == 0 and .decode_errors == 0'
+  check "exec of /tmp/payload by root and by uid 1000 stored" section_matches events \
+    '[.[] | select(.data.kind == "process_exec" and .data.path == "/tmp/payload") | .process.uid] | (index(0) != null and index(1000) != null)'
+  check "exec of /bin/true stored" section_matches events 'any(.[]; .data.kind == "process_exec" and .data.path == "/bin/true")'
+  check "TCP connect to port 9 stored" section_matches events 'any(.[]; .data.kind == "net_connect" and .data.remote_port == 9)'
+  check "process_exit stored" section_matches events 'any(.[]; .data.kind == "process_exit")'
+  check "privileges dropped to nobody" grep -q 'running as uid 65534' "${console}"
+  check "atala detect raised process.exec-from-temp on /tmp/payload" section_matches detect \
+    'any(.alerts[]; .rule_id == "process.exec-from-temp" and .subject == "/tmp/payload")'
+  check "atala alerts lists it" section_matches alerts \
+    'any(.[]; .rule_id == "process.exec-from-temp" and .subject == "/tmp/payload")'
+  if section sessions | jq -e 'length == 1' >/dev/null 2>&1; then
+    section sessions | jq -c '.[0] | {events_received: .counters.events_received, events_stored: .counters.events_stored,
+      sensor_records: .sensor.records_read, end_reason}' | sed 's/^/e2e_session=/' >>"${summary}"
+    section detect | jq -c '[.alerts[] | {rule_id, subject}]' 2>/dev/null | sed 's/^/e2e_alerts=/' >>"${summary}" || true
   fi
 elif [[ "${mode}" == "storm" ]]; then
   require_cmd jq
