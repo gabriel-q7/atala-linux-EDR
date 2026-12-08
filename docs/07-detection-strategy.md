@@ -1,7 +1,7 @@
 # 7. Detection Strategy
 
 > **[Implemented]** in Phase 4 ([ADR 0009](../adr/0009-detection-engine.md)):
-> 28 deterministic rules (25 signal, 3 correlation), explainable scores,
+> 29 deterministic rules (26 signal, 3 correlation), explainable scores,
 > deduplicated alerts, `atala detect`, `atala alerts`, `atala rules`.
 > Checked with synthetic fixtures and an end-to-end CLI test only. Atala
 > has no measured detection rate.
@@ -94,6 +94,18 @@ records, the rule's rationale and its documented benign causes.
   collected, for privacy.
 - A process's parent is known only if the parent was exec'd during the same
   sensor session.
+- The kernel reports the path given to `execve`, which can be relative
+  (`./x`) or a descriptor (`/dev/fd/3`). The collector resolves it from
+  `/proc/<pid>/cwd` or `/proc/<pid>/exe` while the process lives, which it
+  can only do for the collector user's own processes. Otherwise the path is
+  matched as received, normalized (`/tmp/../x` → `/x`) and marked
+  `path_unresolved`; a relative path then misses path rules.
+  `process.exec-from-memory` reports memfd and unresolved descriptor
+  execution. A process that exits between exec and resolution, or a
+  directory renamed in between, can give a wrong or missing path.
+- Events of a process forked during the session without its own exec use
+  the parent's program (`path_inherited`). A process whose parent was read
+  from `/proc` gets no program.
 - Package activity is detected per reconciliation interval. A malicious
   change in the same interval as a package upgrade gets the same reduction;
   the explanation shows it.
@@ -103,7 +115,17 @@ records, the rule's rationale and its documented benign causes.
   `detection.allow`, `detection.disabled_rules` or `atala rules disable` is
   expected.
 - Dropped events (backpressure) are blind spots. They are counted
-  (`atala events sessions`), not hidden.
+  (`atala events sessions`), not hidden. On kernels before 6.5 the sensor
+  cannot read its ring-buffer drop counter after dropping privileges; it is
+  then reported as unknown, not as 0.
+- Sockets that share addresses (`SO_REUSEPORT`, a UDP port opened by
+  several programs) are told apart by owner uid and program name. When
+  that program name changes, the baseline sees a new socket once.
+- Packages installed for several architectures (dpkg multi-arch, rpm
+  multilib) are keyed with their architecture; a package that gains a
+  second architecture appears once as removed and added in the baseline.
+- `atala reconcile --watch` has no signal handler. Stopping it (Ctrl-C) is
+  safe: each reconciliation is stored in one transaction.
 
 ## 7.7 Evaluation [Planned, Phase 6]
 

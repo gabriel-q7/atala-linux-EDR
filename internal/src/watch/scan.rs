@@ -88,7 +88,12 @@ fn inspect(
         return Ok(e);
     }
     let keep = category == Category::SshKeys && meta.len() <= MAX_KEYS_FILE_BYTES;
-    match hashing::digest_file::<sha2::Sha256>(path, limits.max_hash_bytes, keep) {
+    match hashing::digest_file::<sha2::Sha256>(
+        path,
+        hashing::Follow::No,
+        limits.max_hash_bytes,
+        keep,
+    ) {
         Ok((digest, content)) => {
             e.sha256 = Some(digest);
             e.hash_status = HashStatus::Computed;
@@ -111,11 +116,28 @@ struct Walker<'a> {
 }
 
 impl Walker<'_> {
-    fn walk(&mut self, dir: &Path, depth: u8) -> Result<(), TargetState> {
-        let mut children: Vec<_> = std::fs::read_dir(dir)
-            .map_err(|e| state_from_io(&e))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| state_from_io(&e))?;
+    /// Walk `dir`. A subdirectory (`top` false) removed while scanning is
+    /// skipped; only the target itself going missing makes it Missing.
+    fn walk(&mut self, dir: &Path, depth: u8, top: bool) -> Result<(), TargetState> {
+        let gone = |e: &std::io::Error| !top && e.kind() == ErrorKind::NotFound;
+        let list = match std::fs::read_dir(dir) {
+            Ok(l) => l,
+            Err(e) if gone(&e) => return Ok(()),
+            Err(e) => return Err(state_from_io(&e)),
+        };
+        let mut children = Vec::new();
+        for c in list {
+            match c {
+                Ok(c) => children.push(c),
+                Err(e) if gone(&e) => return Ok(()),
+                Err(e) => return Err(state_from_io(&e)),
+            }
+            // Bounded by the entry budget: a directory with millions of
+            // entries is not listed into memory.
+            if children.len() > *self.budget {
+                return Err(TargetState::Truncated);
+            }
+        }
         children.sort_by_key(|c| c.file_name());
         for child in children {
             let path = child.path();
@@ -127,7 +149,7 @@ impl Walker<'_> {
             };
             if lmeta.is_dir() {
                 if depth > 1 {
-                    self.walk(&path, depth - 1)?;
+                    self.walk(&path, depth - 1, false)?;
                 }
                 continue;
             }
@@ -195,7 +217,7 @@ fn scan_target(
                 budget,
                 out: Vec::new(),
             };
-            match w.walk(&resolved, depth) {
+            match w.walk(&resolved, depth, true) {
                 Ok(()) => (TargetState::Present, w.out),
                 // Partial listings are discarded: they would look like removals.
                 Err(state) => (state, Vec::new()),
@@ -248,7 +270,12 @@ pub fn scan_persistence(
         });
         out.entries.extend(entries);
     }
-    if budget == 0 {
+    if budget == 0
+        || out
+            .targets
+            .iter()
+            .any(|t| t.state == TargetState::Truncated)
+    {
         out.notes.push(format!(
             "watch.max_entries = {} reached; some locations were not inspected",
             limits.max_entries
@@ -322,7 +349,8 @@ pub struct Scan {
     /// Digests to remember for the next scan (integrity hash cache).
     pub cache: Vec<CacheEntry>,
     /// Newest modification time (Unix seconds) of the package databases,
-    /// sampled at the start of the scan; `None` when none was found.
+    /// sampled at the start and again at the end of the scan (an upgrade
+    /// running during the scan counts); `None` when none was found.
     pub package_db_mtime: Option<u64>,
 }
 
@@ -366,5 +394,55 @@ pub fn scan(
             .push("integrity.enabled = false: executables are not checked".into());
     }
     s.finished_at = crate::time::now_unix();
+    s.package_db_mtime = s
+        .package_db_mtime
+        .max(integrity::pkgdb::database_mtime(paths));
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::TempDir;
+
+    fn walker<'a>(paths: &'a HostPaths, budget: &'a mut usize) -> Walker<'a> {
+        Walker {
+            paths,
+            category: Category::Autostart,
+            target: "/t".into(),
+            limits: Limits {
+                max_entries: 10,
+                max_hash_bytes: 1024,
+            },
+            budget,
+            out: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn vanished_subdirectory_is_skipped_but_missing_target_is_not() {
+        let tmp = TempDir::new("walk-gone");
+        let paths = HostPaths::fixture(tmp.path(), None);
+        let gone = tmp.path().join("gone");
+        let mut budget = 10;
+        assert!(walker(&paths, &mut budget).walk(&gone, 2, false).is_ok());
+        assert!(matches!(
+            walker(&paths, &mut budget).walk(&gone, 2, true),
+            Err(TargetState::Missing)
+        ));
+    }
+
+    #[test]
+    fn listing_is_bounded_by_the_budget() {
+        let tmp = TempDir::new("walk-many");
+        for i in 0..5 {
+            tmp.write(&format!("/d/f{i}"), "x");
+        }
+        let paths = HostPaths::fixture(tmp.path(), None);
+        let mut budget = 3;
+        assert!(matches!(
+            walker(&paths, &mut budget).walk(&tmp.path().join("d"), 1, true),
+            Err(TargetState::Truncated)
+        ));
+    }
 }

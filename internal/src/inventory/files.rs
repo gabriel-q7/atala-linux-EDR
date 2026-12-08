@@ -82,7 +82,7 @@ pub(crate) fn file_type_name(ft: std::fs::FileType) -> &'static str {
 
 /// SHA-256 of a file, reading at most `max` bytes.
 fn hash_file(path: &std::path::Path, max: u64) -> (Option<String>, HashStatus) {
-    match crate::hashing::sha256_file(path, max) {
+    match crate::hashing::sha256_file(path, crate::hashing::Follow::Yes, max) {
         Ok(h) => (Some(h), HashStatus::Computed),
         Err(HashError::PermissionDenied) => (None, HashStatus::PermissionDenied),
         Err(HashError::TooLarge) => (None, HashStatus::TooLarge),

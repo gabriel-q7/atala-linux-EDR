@@ -29,7 +29,10 @@ fn main() -> ExitCode {
         Err(message) => commands::Outcome {
             code: cli::exit::USAGE,
             stdout: String::new(),
-            stderr: format!("atala: {message}\nRun 'atala help' for usage.\n"),
+            stderr: format!(
+                "atala: {}\nRun 'atala help' for usage.\n",
+                output::sanitize_lines(&message)
+            ),
         },
     };
 

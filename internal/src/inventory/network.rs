@@ -31,10 +31,15 @@ pub struct Socket {
     pub inode: u64,
     pub pid: Option<u32>,
     pub process: Option<String>,
+    /// Tells apart sockets with the same addresses (`SO_REUSEPORT`
+    /// listeners, one UDP port shared by several programs); set only for
+    /// those, so other keys do not change.
+    #[serde(skip)]
+    pub key_qualifier: Option<String>,
 }
 
-impl Record for Socket {
-    fn key(&self) -> String {
+impl Socket {
+    fn base_key(&self) -> String {
         format!(
             "sock:{}:{}:{}:{}:{}",
             self.protocol,
@@ -43,6 +48,35 @@ impl Record for Socket {
             self.remote_address,
             self.remote_port
         )
+    }
+}
+
+impl Record for Socket {
+    fn key(&self) -> String {
+        match &self.key_qualifier {
+            Some(q) => format!("{}:{q}", self.base_key()),
+            None => self.base_key(),
+        }
+    }
+}
+
+/// Make keys unique: sockets sharing addresses are qualified by owner uid
+/// and program name, then by position (ordered by inode) if still equal.
+fn qualify_duplicates(records: &mut [Socket]) {
+    records.sort_by_key(|s| (s.base_key(), s.uid, s.process.clone(), s.inode));
+    let mut count: HashMap<String, usize> = HashMap::new();
+    for s in records.iter() {
+        *count.entry(s.base_key()).or_default() += 1;
+    }
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    for s in records.iter_mut() {
+        if count[&s.base_key()] < 2 {
+            continue;
+        }
+        let q = format!("{}:{}", s.uid, s.process.as_deref().unwrap_or("?"));
+        let n = seen.entry(format!("{}:{q}", s.base_key())).or_default();
+        *n += 1;
+        s.key_qualifier = Some(if *n == 1 { q } else { format!("{q}:{n}") });
     }
 }
 
@@ -109,6 +143,7 @@ pub fn parse_table(content: &str, protocol: &str) -> Vec<Socket> {
                 inode: f.get(9)?.parse().ok()?,
                 pid: None,
                 process: None,
+                key_qualifier: None,
             })
         })
         .collect()
@@ -173,6 +208,7 @@ pub fn collect(paths: &HostPaths) -> SourceReport<Socket> {
             None => unknown += 1,
         }
     }
+    qualify_duplicates(&mut records);
     records.sort_by_key(|s| s.key());
 
     let mut notes = vec!["Unix domain, raw and packet sockets are not inventoried.".to_owned()];
@@ -198,6 +234,35 @@ mod tests {
     use crate::testutil::TempDir;
 
     const HEADER: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
+
+    #[test]
+    fn sockets_sharing_addresses_get_distinct_keys() {
+        let row = |uid: u32, inode: u64| {
+            format!(
+                "   0: 00000000:14E9 00000000:0000 07 00000000:00000000 00:00000000 00000000  {uid}        0 {inode}\n"
+            )
+        };
+        let text = format!(
+            "{HEADER}{}{}{}{}",
+            row(1000, 11),
+            row(1000, 12),
+            row(0, 13),
+            row(1000, 14).replace("14E9", "0035")
+        );
+        let mut recs = parse_table(&text, "udp");
+        qualify_duplicates(&mut recs);
+        let mut keys: Vec<String> = recs.iter().map(Record::key).collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            [
+                "sock:udp:0.0.0.0:5353:0.0.0.0:0:0:?",
+                "sock:udp:0.0.0.0:5353:0.0.0.0:0:1000:?",
+                "sock:udp:0.0.0.0:5353:0.0.0.0:0:1000:?:2",
+                "sock:udp:0.0.0.0:53:0.0.0.0:0",
+            ]
+        );
+    }
 
     #[test]
     fn decodes_ipv4_and_ipv6_addresses() {

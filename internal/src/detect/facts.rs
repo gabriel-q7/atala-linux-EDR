@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
 
-use atala_protocol::event::{Event, EventData};
+use atala_protocol::event::{Event, EventData, normalize_path};
 
 use super::{Fact, FactSource};
 use crate::watch::{Category, ChangeKind, Entry};
@@ -96,11 +96,13 @@ const MAX_LINEAGE: usize = 200_000;
 impl Lineage {
     pub fn observe(&mut self, session: i64, e: &Event) {
         match &e.data {
-            EventData::ProcessExec { path, .. } => {
+            EventData::ProcessExec { .. } => {
                 if self.paths.len() >= MAX_LINEAGE {
                     self.paths.clear();
                 }
-                self.paths.insert((session, e.process.pid), path.clone());
+                if let Some((path, _)) = exec_path(&e.data) {
+                    self.paths.insert((session, e.process.pid), path);
+                }
             }
             EventData::ProcessExit {} => {
                 self.paths.remove(&(session, e.process.pid));
@@ -112,6 +114,52 @@ impl Lineage {
     pub fn path_of(&self, session: i64, pid: u32) -> Option<&str> {
         self.paths.get(&(session, pid)).map(String::as_str)
     }
+}
+
+/// The program path of an exec event: the collector's resolved path, else
+/// the given path normalized (`/tmp/../tmp//x` → `/tmp/x`). The flag is
+/// true when the path is relative or a descriptor and could not be
+/// resolved: rules then see the raw text.
+pub fn exec_path(data: &EventData) -> Option<(String, bool)> {
+    let EventData::ProcessExec {
+        path,
+        resolved_path,
+        ..
+    } = data
+    else {
+        return None;
+    };
+    Some(match resolved_path {
+        Some(r) => (normalize_path(r), false),
+        None => (
+            normalize_path(path),
+            atala_protocol::event::exec_path_needs_resolving(path),
+        ),
+    })
+}
+
+/// Executable paths in merged-/usr top-level directories (`/bin/sudo`,
+/// `/sbin/x`, `/usr/sbin/x` on Arch) are not the paths integrity recorded;
+/// try the canonical path of those.
+fn integrity_of<'a>(exe: &'a ExecutableState, path: &str) -> Option<&'a (String, Option<String>)> {
+    if let Some(v) = exe.get(path) {
+        return Some(v);
+    }
+    let aliased = [
+        "/bin/",
+        "/sbin/",
+        "/lib/",
+        "/lib64/",
+        "/lib32/",
+        "/usr/sbin/",
+    ]
+    .iter()
+    .any(|p| path.starts_with(p));
+    if !aliased {
+        return None;
+    }
+    let canonical = std::fs::canonicalize(path).ok()?;
+    exe.get(canonical.to_str()?)
 }
 
 /// Integrity verdict and owning package per executable path, from the
@@ -159,17 +207,37 @@ pub fn event_fact(
     }
     let path = match &e.data {
         EventData::ProcessExec {
-            path,
+            path: raw,
             path_truncated,
+            ..
         } => {
             f.insert("path_truncated".into(), path_truncated.to_string());
-            Some(path.clone())
+            let (path, unresolved) = exec_path(&e.data).unwrap_or_default();
+            if &path != raw {
+                f.insert("path_raw".into(), raw.clone());
+            }
+            if unresolved {
+                f.insert("path_unresolved".into(), "true".into());
+            }
+            Some(path)
         }
-        _ => lineage.path_of(session, p.pid).map(str::to_owned),
+        _ => match lineage.path_of(session, p.pid) {
+            Some(path) => Some(path.to_owned()),
+            // Forked during this session without an exec of its own: it
+            // still runs its parent's program.
+            None if p.parent_source == atala_protocol::event::ParentSource::Fork => {
+                let inherited = p.ppid.and_then(|pp| lineage.path_of(session, pp));
+                if inherited.is_some() {
+                    f.insert("path_inherited".into(), "true".into());
+                }
+                inherited.map(str::to_owned)
+            }
+            None => None,
+        },
     };
     if let Some(path) = &path {
         put_path(&mut f, "", path);
-        if let Some((verdict, package)) = exe.get(path) {
+        if let Some((verdict, package)) = integrity_of(exe, path) {
             f.insert("integrity".into(), verdict.clone());
             if let Some(pkg) = package {
                 f.insert("package".into(), pkg.clone());
@@ -406,15 +474,22 @@ pub fn baseline_facts(
             None if prev.is_none_or(|p| p.is_none()) => out.push(mk("added", id, data, None)),
             Some(b) if b != data && prev.is_none_or(|p| p != Some(data)) => {
                 let (fb, fa) = (flatten(&id.0, b), flatten(&id.0, data));
+                // Only fields that differ from the baseline *and* changed
+                // since the previous snapshot: a difference already
+                // reported is not reported again when another field moves.
+                let fp = prev.flatten().map(|p| flatten(&id.0, p));
                 let mut names: Vec<&str> = fa
                     .keys()
                     .chain(fb.keys())
                     .filter(|k| fa.get(*k) != fb.get(*k))
+                    .filter(|k| fp.as_ref().is_none_or(|fp| fp.get(*k) != fa.get(*k)))
                     .map(String::as_str)
                     .collect();
                 names.sort_unstable();
                 names.dedup();
-                out.push(mk("changed", id, data, Some(names.join(","))));
+                if !names.is_empty() {
+                    out.push(mk("changed", id, data, Some(names.join(","))));
+                }
             }
             _ => {}
         }
@@ -453,6 +528,69 @@ mod tests {
         }
     }
 
+    fn exec(path: &str, resolved: Option<&str>) -> EventData {
+        EventData::ProcessExec {
+            path: path.into(),
+            path_truncated: false,
+            resolved_path: resolved.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn exec_paths_use_resolution_and_flag_the_rest() {
+        let mut l = Lineage::default();
+        let exe = ExecutableState::default();
+        let f = event_fact(
+            1,
+            1,
+            &ev(20, 1, exec("./run", Some("/tmp/w/run"))),
+            &mut l,
+            &exe,
+        );
+        assert_eq!(f.get("path"), Some("/tmp/w/run"));
+        assert_eq!(f.get("dir"), Some("/tmp/w"));
+        assert_eq!(f.get("path_raw"), Some("./run"));
+        assert_eq!(f.get("path_unresolved"), None);
+
+        let f = event_fact(2, 1, &ev(21, 1, exec("./run", None)), &mut l, &exe);
+        assert_eq!(f.get("path"), Some("./run"));
+        assert_eq!(f.get("path_unresolved"), Some("true"));
+
+        let f = event_fact(3, 1, &ev(22, 1, exec("/tmp/../tmp//x", None)), &mut l, &exe);
+        assert_eq!(f.get("path"), Some("/tmp/x"));
+        assert_eq!(f.get("path_raw"), Some("/tmp/../tmp//x"));
+        assert_eq!(f.get("path_unresolved"), None);
+
+        let f = event_fact(
+            4,
+            1,
+            &ev(23, 1, exec("/dev/fd/3", Some("/memfd:p (deleted)"))),
+            &mut l,
+            &exe,
+        );
+        assert_eq!(f.get("path"), Some("/memfd:p (deleted)"));
+    }
+
+    #[test]
+    fn forked_children_inherit_the_parent_program() {
+        let mut l = Lineage::default();
+        let exe = ExecutableState::default();
+        event_fact(1, 1, &ev(30, 1, exec("/tmp/x", None)), &mut l, &exe);
+        // pid 31 forked from 30 and connects without exec'ing.
+        let connect = EventData::NetListen {
+            local_addr: "127.0.0.1".parse().unwrap(),
+            local_port: 4444,
+        };
+        let f = event_fact(2, 1, &ev(31, 30, connect.clone()), &mut l, &exe);
+        assert_eq!(f.get("path"), Some("/tmp/x"));
+        assert_eq!(f.get("path_inherited"), Some("true"));
+        // A parent read from /proc is not proof the child runs its program.
+        let mut e = ev(32, 30, connect);
+        e.process.parent_source = ParentSource::Procfs;
+        let f = event_fact(3, 1, &e, &mut l, &exe);
+        assert_eq!(f.get("path"), None);
+    }
+
     #[test]
     fn event_facts_carry_lineage_and_scopes() {
         let mut l = Lineage::default();
@@ -471,6 +609,7 @@ mod tests {
                 EventData::ProcessExec {
                     path: "/usr/bin/firefox".into(),
                     path_truncated: false,
+                    resolved_path: None,
                 },
             ),
             &mut l,
@@ -487,6 +626,7 @@ mod tests {
                 EventData::ProcessExec {
                     path: "/usr/bin/bash".into(),
                     path_truncated: false,
+                    resolved_path: None,
                 },
             ),
             &mut l,
@@ -507,6 +647,7 @@ mod tests {
                 EventData::ProcessExec {
                     path: "/usr/bin/sh".into(),
                     path_truncated: false,
+                    resolved_path: None,
                 },
             ),
             &mut l,
@@ -587,6 +728,16 @@ mod tests {
         assert_eq!(a.get("changed"), Some("shell"));
         // Already seen in the previous snapshot: nothing new.
         assert!(baseline_facts(6, 100, &base, Some(&latest), &latest).is_empty());
+
+        // Another field moves later: only that field is reported.
+        let mut later = latest.clone();
+        later.insert(
+            ("users".into(), "user:a".into()),
+            r#"{"name":"a","uid":1000,"gid":1000,"home":"/srv/a","shell":"/bin/zsh"}"#.into(),
+        );
+        let f = baseline_facts(7, 101, &base, Some(&latest), &later);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].get("changed"), Some("home"));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 id = "filesystem.sshd-config"
 title = "SSH server configuration changed"
 category = "filesystem"
-description = "/etc/ssh/sshd_config or a file in /etc/ssh/sshd_config.d appeared or changed."
+description = "/etc/ssh/sshd_config or a file in /etc/ssh/sshd_config.d appeared, changed or was removed."
 rationale = """
 Changes can enable root or password login, add an AuthorizedKeysFile or
 AuthorizedKeysCommand, or open another port."""
@@ -14,7 +14,7 @@ attack = ["T1098.004", "T1556"]
 [match]
 source = "change"
 all = [
-  { field = "kind", in = ["added", "modified"] },
+  { field = "kind", in = ["added", "modified", "removed"] },
   { field = "path", glob = ["/etc/ssh/sshd_config", "/etc/ssh/sshd_config.d/*"] },
 ]
 
@@ -26,6 +26,11 @@ package_activity = -30
 name = "sshd_config edited"
 expect = true
 fields = { category = "sensitive_config", kind = "modified", path = "/etc/ssh/sshd_config" }
+
+[[test]]
+name = "drop-in removed (it may have restricted the server)"
+expect = true
+fields = { category = "sensitive_config", kind = "removed", path = "/etc/ssh/sshd_config.d/10-hardening.conf" }
 
 [[test]]
 name = "client config"

@@ -1,0 +1,47 @@
+id = "process.exec-from-memory"
+title = "Program executed from memory or an open descriptor"
+category = "process"
+description = "A program was executed from an anonymous memory file (memfd), or through a file descriptor path that Atala could not resolve to a file."
+rationale = """
+Fileless malware writes its payload to a memfd and runs it with fexecve or
+execve("/proc/self/fd/N"), so no program file exists on disk to scan or
+hash. The collector resolves descriptor paths through /proc/<pid>/exe for the
+user's own processes: a memfd shows up as /memfd:NAME (deleted). When the
+process is gone or belongs to another user, the descriptor path stays as
+received and is matched here too."""
+false_positives = [
+  "Container runtimes that re-execute themselves from a memfd (runc, crun)",
+  "Sandboxes and packers that load programs from memory by design",
+]
+attack = ["T1620", "T1027.011"]
+
+[match]
+source = "event"
+all = [ { field = "kind", in = ["process_exec"] } ]
+any = [
+  { field = "path", glob = ["/memfd:*"] },
+  { field = "path", glob = ["/dev/fd/*", "/proc/*/fd/*"] },
+]
+
+[score]
+base = 55
+
+[[test]]
+name = "memfd payload"
+expect = true
+fields = { kind = "process_exec", path = "/memfd:x (deleted)", path_raw = "/dev/fd/3" }
+
+[[test]]
+name = "descriptor path that could not be resolved"
+expect = true
+fields = { kind = "process_exec", path = "/proc/self/fd/4", path_unresolved = "true" }
+
+[[test]]
+name = "descriptor resolved to a regular program"
+expect = false
+fields = { kind = "process_exec", path = "/usr/bin/true", path_raw = "/dev/fd/3" }
+
+[[test]]
+name = "ordinary program"
+expect = false
+fields = { kind = "process_exec", path = "/usr/bin/ls" }

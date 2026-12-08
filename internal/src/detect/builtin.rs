@@ -36,6 +36,7 @@ pub const FILES: &[(&str, &str)] = rules![
     "persistence/system-systemd-unit.toml",
     "persistence/user-systemd-unit.toml",
     "process/exec-from-hidden-dir.toml",
+    "process/exec-from-memory.toml",
     "process/exec-from-temp.toml",
     "process/shell-from-document-app.toml",
 ];

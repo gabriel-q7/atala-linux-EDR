@@ -100,10 +100,10 @@ pub fn event_show_cmd(
         };
         let children = match &program {
             Some(x) => {
-                let until = life
-                    .last()
-                    .filter(|e| e.event.kind() == "process_exit")
-                    .map(|e| e.id);
+                // The program ends at the next exec (a new program in the
+                // same process) or the exit, whether or not `life` got
+                // that far.
+                let until = store.program_end(ev.session, p.pid, x.id)?;
                 store.child_execs(ev.session, p.pid, x.id, until)?
             }
             None => Vec::new(),

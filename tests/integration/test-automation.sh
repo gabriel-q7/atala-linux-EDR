@@ -550,7 +550,7 @@ test_cli_rules_filters_diagnostics_notifications() {
   HOME="${home}" atala rules --json --config "${cfg}" |
     jq -e --arg r "${rule}" '(map(select(.id == $r))[0] | .enabled == false
       and .disabled.disabled_by == "rules_disable" and .disabled.reason == "test: noisy")
-      and (map(select(.enabled)) | length == 27)' >/dev/null || {
+      and (map(select(.enabled)) | length == 28)' >/dev/null || {
     echo "rules list does not show the disabled rule"
     return 1
   }
@@ -568,7 +568,7 @@ test_cli_rules_filters_diagnostics_notifications() {
     return 1
   }
   HOME="${home}" atala diagnostics --json --config "${cfg}" >"${out}"
-  jq -e --arg r "${rule}" '.schema == "atala.cli-diagnostics/v1" and .storage.schema_version == 5
+  jq -e --arg r "${rule}" '.schema == "atala.cli-diagnostics/v1" and .storage.schema_version == 6
     and .storage.rows.alerts == 2 and .storage.rows.rule_overrides == 1
     and .detection.disabled_by_rules_disable == [$r] and .detection.fixtures.failures == 0
     and (.health.checks | map(.name) | index("notifications") != null)' "${out}" >/dev/null || {

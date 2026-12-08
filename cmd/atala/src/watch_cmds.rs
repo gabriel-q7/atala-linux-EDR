@@ -68,17 +68,16 @@ fn reconcile_once(
     let c = &cfg.config;
     let cache = store.integrity_cache().map_err(|e| e.to_string())?;
     let scan = watch::scan(paths, c, &cache, full);
+    // Prune before storing: a database at its size cap must be able to
+    // drop expired changes, or every later reconciliation fails as full.
+    let cutoff =
+        atala_core::time::now_unix().saturating_sub(u64::from(c.retention.changes_days) * 86_400);
+    let pruned = store
+        .prune_changes(cutoff)
+        .map_err(|e| format!("pruning expired changes failed: {e}"))?;
     let (info, changes) = store
         .apply_scan(&scan, c.retention.max_database_mb)
         .map_err(|e| e.to_string())?;
-    let cutoff =
-        atala_core::time::now_unix().saturating_sub(u64::from(c.retention.changes_days) * 86_400);
-    let pruned = store.prune_changes(cutoff).map_err(|e| {
-        format!(
-            "reconciliation #{} stored, but pruning failed: {e}",
-            info.id
-        )
-    })?;
     Ok((info, changes, pruned))
 }
 

@@ -23,7 +23,14 @@ pub struct Normalizer {
     /// procfs root for parent fallback; `None` disables it.
     procfs: Option<PathBuf>,
     pub lineage_overflow: u64,
+    /// When dead processes were last swept from a full lineage table. A
+    /// sweep checks `/proc` once per entry, so it runs at most once per
+    /// [`SWEEP_INTERVAL`]; a fork storm on a full table would otherwise
+    /// sweep on every fork.
+    last_sweep: Option<std::time::Instant>,
 }
+
+const SWEEP_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 
 impl Normalizer {
     pub fn new(capacity: usize, procfs: Option<PathBuf>) -> Self {
@@ -34,6 +41,7 @@ impl Normalizer {
             clock_offset_ns: 0,
             procfs,
             lineage_overflow: 0,
+            last_sweep: None,
         }
     }
 
@@ -66,9 +74,13 @@ impl Normalizer {
     fn remember(&mut self, child: u32, parent: u32) {
         if self.lineage.len() >= self.capacity && !self.lineage.contains_key(&child) {
             // Drop entries for processes that no longer exist before giving up.
-            if let Some(root) = &self.procfs {
+            let due = self
+                .last_sweep
+                .is_none_or(|t| t.elapsed() >= SWEEP_INTERVAL);
+            if let (Some(root), true) = (&self.procfs, due) {
                 self.lineage
                     .retain(|pid, _| root.join(pid.to_string()).exists());
+                self.last_sweep = Some(std::time::Instant::now());
             }
             if self.lineage.len() >= self.capacity {
                 self.lineage_overflow += 1;
@@ -88,7 +100,10 @@ impl Normalizer {
             }
             kind::EXEC => EventData::ProcessExec {
                 path: String::from_utf8_lossy(&r.path).into_owned(),
-                path_truncated: r.flags & flag::PATH_TRUNCATED != 0,
+                // A path the kernel probe could not read is sent empty and
+                // marked incomplete; the collector may resolve it.
+                path_truncated: r.flags & (flag::PATH_TRUNCATED | flag::PATH_ERROR) != 0,
+                resolved_path: None,
             },
             kind::EXIT => EventData::ProcessExit {},
             kind::INET_STATE => net_data(r)?,

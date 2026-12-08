@@ -25,6 +25,10 @@ use aya::{Ebpf, EbpfLoader};
 const LINEAGE_CAPACITY: usize = 65_536;
 const IDLE_SLEEP: Duration = Duration::from_millis(20);
 const STATS_INTERVAL: Duration = Duration::from_secs(1);
+/// How long one write to the collector may block before the sensor stops.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Ring buffer records handled before the loop checks its timers again.
+const MAX_RECORDS_PER_PASS: usize = 4096;
 
 #[derive(Debug)]
 pub enum RunError {
@@ -146,6 +150,11 @@ impl Options {
 /// anything (a symlinked or replaced socket path must not receive events).
 fn connect(path: &Path, collector_uid: u32) -> Result<UnixStream, RunError> {
     let stream = UnixStream::connect(path).map_err(failed("cannot connect to collector socket"))?;
+    // A collector that stops reading must not hold the sensor forever: the
+    // writer gives up, and the sensor stops and detaches.
+    stream
+        .set_write_timeout(Some(WRITE_TIMEOUT))
+        .map_err(failed("cannot set a write timeout"))?;
     let cred = peer::peer_cred(&stream).map_err(failed("cannot read collector credentials"))?;
     if cred.uid != collector_uid {
         return Err(RunError::Failed(format!(
@@ -158,11 +167,39 @@ fn connect(path: &Path, collector_uid: u32) -> Result<UnixStream, RunError> {
     Ok(stream)
 }
 
-/// Switch to an unprivileged user. The loaded programs, ring buffer and
-/// socket stay usable through their file descriptors.
+/// Clear every capability of this thread (the only thread at this point,
+/// so later threads inherit the empty sets) and check that none is left.
+/// Covers a sensor started as a non-root user with file capabilities
+/// (`setcap cap_bpf,cap_perfmon+ep`) or ambient capabilities.
+fn drop_capabilities() -> Result<(), RunError> {
+    use rustix::thread::{CapabilitySet, CapabilitySets, capabilities, set_capabilities};
+    set_capabilities(
+        None,
+        CapabilitySets {
+            effective: CapabilitySet::empty(),
+            permitted: CapabilitySet::empty(),
+            inheritable: CapabilitySet::empty(),
+        },
+    )
+    .map_err(failed("capset"))?;
+    let left = capabilities(None).map_err(failed("capget"))?;
+    if !left.effective.is_empty() || !left.permitted.is_empty() {
+        return Err(RunError::Failed(
+            "capabilities are still held after dropping them".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Switch to an unprivileged user and drop every capability. The loaded
+/// programs, ring buffer and socket stay usable through their file
+/// descriptors.
 fn drop_privileges(user: &str) -> Result<Option<u32>, RunError> {
     use nix::unistd::{Gid, Uid, User, geteuid, setgid, setgroups, setuid};
     if !geteuid().is_root() {
+        // Not root, but possibly holding CAP_BPF/CAP_PERFMON: keep none.
+        drop_capabilities()?;
+        rustix::thread::set_no_new_privs(true).map_err(failed("PR_SET_NO_NEW_PRIVS"))?;
         return Ok(None);
     }
     let u = User::from_name(user)
@@ -179,6 +216,8 @@ fn drop_privileges(user: &str) -> Result<Option<u32>, RunError> {
             "privileges could be regained after dropping".into(),
         ));
     }
+    // setuid from root clears the permitted set; verify rather than assume.
+    drop_capabilities()?;
     rustix::thread::set_no_new_privs(true).map_err(failed("PR_SET_NO_NEW_PRIVS"))?;
     Ok(Some(u.uid.as_raw()))
 }
@@ -387,7 +426,12 @@ pub fn run(opts: &Options, object: Option<&[u8]>) -> Result<(), RunError> {
             break;
         }
         let mut busy = false;
-        while let Some(item) = ring.next() {
+        // Bounded per pass, so a flood of records cannot keep the loop from
+        // checking for stop, the duration and the stats interval.
+        let mut drained = 0;
+        while drained < MAX_RECORDS_PER_PASS {
+            let Some(item) = ring.next() else { break };
+            drained += 1;
             busy = true;
             stats.records_read += 1;
             match raw::decode(&item) {

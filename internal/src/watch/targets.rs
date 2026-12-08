@@ -54,6 +54,8 @@ const BUILT_IN: &[(Category, &str, Kind)] = &[
     ),
     // systemd user units (run without root at login).
     (Category::SystemdUser, "~/.config/systemd/user", D2),
+    (Category::SystemdUser, "~/.local/share/systemd/user", D2),
+    (Category::SystemdUser, "/etc/xdg/systemd/user", D2),
     (Category::SystemdUser, "/etc/systemd/user", D2),
     (Category::SystemdUser, "/usr/lib/systemd/user", D2),
     (

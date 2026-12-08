@@ -19,7 +19,7 @@ Observe → Collect → Normalize → Analyze → Alert
 > autostart, shell startup, cron, SSH keys, sensitive configuration) and of
 > executables against the package database. It records what changed
 > ([ADR 0008](adr/0008-persistence-integrity-monitoring.md)). Phase 4 adds
-> `atala detect`: 28 declarative rules evaluate stored events, changes and
+> `atala detect`: 29 declarative rules evaluate stored events, changes and
 > the newest snapshot against the baseline, and raise explainable,
 > deduplicated alerts ([ADR 0009](adr/0009-detection-engine.md)). Detection
 > runs on demand and after each reconciliation, not in real time, and has
@@ -127,7 +127,7 @@ Alerts are reports; Atala never changes the system.
 atala detect                      # evaluate new events, changes and snapshots
 atala alerts                      # alerts, newest first (--severity medium, --limit N)
 atala alerts show 3               # rule, evidence, score terms, common benign causes
-atala rules                       # the 28 built-in rules (rules/)
+atala rules                       # the 29 built-in rules (rules/)
 atala rules show persistence.autostart
 atala rules test                  # run every rule's synthetic fixtures
 ```

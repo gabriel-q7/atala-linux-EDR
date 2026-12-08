@@ -25,9 +25,17 @@ const SYSTEM_DIRS: [&str; 5] = [
     "/usr/lib/systemd/system",
     "/lib/systemd/system",
 ];
-const USER_DIRS_HOME: [&str; 2] = [".config/systemd/user", ".local/share/systemd/user"];
-const USER_DIRS_GLOBAL: [&str; 3] = [
+/// User unit directories in systemd's search order (systemd.unit(5)), so
+/// the first file found for a unit is the one systemd loads. `~/` is the
+/// user's home; runtime and generator directories are left out.
+const USER_DIRS: [&str; 9] = [
+    "~/.config/systemd/user",
+    "/etc/xdg/systemd/user",
     "/etc/systemd/user",
+    "/run/systemd/user",
+    "~/.local/share/systemd/user",
+    "/usr/local/share/systemd/user",
+    "/usr/share/systemd/user",
     "/usr/local/lib/systemd/user",
     "/usr/lib/systemd/user",
 ];
@@ -166,14 +174,7 @@ fn collect_scope(paths: &HostPaths, scope: Scope) -> Result<Vec<Service>, Comman
     let units = parse_units(&systemctl(scope, &["list-units", "--all", UNIT_TYPES])?);
     let dirs: Vec<std::path::PathBuf> = match scope {
         Scope::System => SYSTEM_DIRS.iter().map(|d| paths.path(d)).collect(),
-        Scope::User => {
-            let home = paths.home();
-            USER_DIRS_HOME
-                .iter()
-                .filter_map(|d| home.map(|h| h.join(d)))
-                .chain(USER_DIRS_GLOBAL.iter().map(|d| paths.path(d)))
-                .collect()
-        }
+        Scope::User => USER_DIRS.iter().filter_map(|d| paths.resolve(d)).collect(),
     };
     let dir_refs: Vec<&Path> = dirs.iter().map(|p| p.as_path()).collect();
     Ok(merge(scope, unit_files, units, &scan_unit_dirs(&dir_refs)))

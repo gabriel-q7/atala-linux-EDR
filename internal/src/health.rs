@@ -177,12 +177,29 @@ pub fn sensor_check(k: &kernel::KernelCapabilities) -> Check {
 }
 
 /// Whether a sensor is currently connected to a collector.
-fn monitoring_check(state_dir: Option<&Path>) -> Check {
+fn monitoring_check(paths: &HostPaths, state_dir: Option<&Path>) -> Check {
     let sessions = state_dir
         .and_then(|d| Store::open_read_only(d).ok().flatten())
         .and_then(|s| s.list_sessions(1).ok())
         .unwrap_or_default();
     match sessions.first() {
+        // An open session whose sensor is gone: the collector stopped
+        // without closing it (killed, crash, power loss).
+        Some(s)
+            if s.ended_at.is_none()
+                && paths.path("/proc/self").exists()
+                && !paths.path(&format!("/proc/{}", s.peer_pid)).exists() =>
+        {
+            check(
+                "monitoring",
+                CheckStatus::Unavailable,
+                format!(
+                    "sensor session #{} started {} was not closed and its sensor is no longer \
+                     running; no events are being collected",
+                    s.id, s.started_at
+                ),
+            )
+        }
         Some(s) if s.ended_at.is_none() => check(
             "monitoring",
             CheckStatus::Ok,
@@ -297,7 +314,15 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
         },
     });
 
-    checks.push(
+    // sd_booted(3): without /run/systemd/system the host was not booted with
+    // systemd, and `systemctl` would answer "offline".
+    checks.push(if !paths.path("/run/systemd/system").is_dir() {
+        check(
+            "services",
+            CheckStatus::Unavailable,
+            "not booted with systemd; service inventory is unavailable",
+        )
+    } else {
         match platform::run_command("systemctl", &["is-system-running"], Duration::from_secs(5)) {
             Ok(state) => check(
                 "services",
@@ -315,8 +340,8 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
                 CheckStatus::Unavailable,
                 format!("systemctl: {e}"),
             ),
-        },
-    );
+        }
+    });
 
     let managers = packages::detect_managers(paths);
     checks.push(if managers.is_empty() {
@@ -408,7 +433,7 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
     checks.push(storage_check(state_dir.as_deref(), max_mb));
 
     checks.push(sensor_check(&probe_kernel(paths)));
-    checks.push(monitoring_check(state_dir.as_deref()));
+    checks.push(monitoring_check(paths, state_dir.as_deref()));
 
     let overall = checks
         .iter()

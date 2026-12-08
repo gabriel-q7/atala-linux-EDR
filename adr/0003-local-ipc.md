@@ -48,7 +48,9 @@ risk that message content is executed.
 - Filesystem permissions: both sockets are created by `atalad`. The sensor
   socket is `0660` with a dedicated group that contains only the sensor's
   service account; the CLI socket is `0660`, group `atala`.
-- `SO_PEERCRED` checks on every accepted connection (expected UID/GID).
+- `SO_PEERCRED` checks on every accepted connection (expected UID; the GID
+  is not checked, because the sensor user's group carries no extra trust).
+  The sensor checks the collector's UID the same way before sending.
 - Length-prefixed frames (`u32` length) with a hard maximum
   (provisionally 64 KiB per frame); larger frames close the connection.
 - Versioned messages; unknown versions are rejected.

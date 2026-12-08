@@ -374,7 +374,7 @@ pub fn alert_show_cmd(
         t.push_str(&format!(
             "  {} {} {}\n    {}\n",
             paint(Style::Dim, &atala_core::time::rfc3339_utc(e.time)),
-            paint(Style::Cyan, &e.reference),
+            paint(Style::Cyan, &sanitize(&e.reference)),
             paint(Style::Dim, &format!("[{}]", e.rule_id)),
             sanitize(&e.summary)
         ));

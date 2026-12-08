@@ -73,7 +73,7 @@ Out of scope (now and by policy):
 | `atala status`, `health`, `inventory`, `config validate`, `version`, `help` | [Implemented] |
 | Runtime events: eBPF sensor, collector, `atala events` (Phase 2) | [Implemented] (KVM guest, kernel 6.12) |
 | Persistence and integrity monitoring: `atala reconcile`, `changes`, `integrity` (Phase 3) | [Implemented] (fixtures; one pacman host) |
-| Detection engine: 28 rules, scores, correlation, alerts: `atala detect`, `alerts`, `rules` (Phase 4) | [Implemented] (synthetic fixtures; end-to-end CLI test) |
+| Detection engine: 29 rules, scores, correlation, alerts: `atala detect`, `alerts`, `rules` (Phase 4) | [Implemented] (synthetic fixtures; end-to-end CLI test) |
 | Inspection (`events show`, alert filters), rule enable/disable, `atala diagnostics`, desktop notifications (Phase 5) | [Implemented] (fake bus; one Xfce desktop; end-to-end CLI test) |
 
 `atala status` prints `Monitoring: INACTIVE` unless a sensor session is

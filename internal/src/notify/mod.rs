@@ -89,19 +89,24 @@ pub fn session_bus_address() -> Result<BusAddress, String> {
 /// interpret a subset of HTML in the body), and the length is capped.
 pub fn clean(s: &str) -> String {
     let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
-        if i == MAX_FIELD_CHARS {
+    // Counted in output characters, so escaping cannot grow past the cap.
+    let mut len = 0;
+    for c in s.chars() {
+        let bidi = matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+        let piece = match c {
+            '&' => "&amp;".to_owned(),
+            '<' => "&lt;".to_owned(),
+            '>' => "&gt;".to_owned(),
+            c if c.is_control() || bidi => "?".to_owned(),
+            c => c.to_string(),
+        };
+        let n = piece.chars().count();
+        if len + n > MAX_FIELD_CHARS {
             out.push('…');
             break;
         }
-        let bidi = matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            c if c.is_control() || bidi => out.push('?'),
-            c => out.push(c),
-        }
+        out.push_str(&piece);
+        len += n;
     }
     out
 }
@@ -234,6 +239,8 @@ mod tests {
         let long = clean(&"z".repeat(500));
         assert_eq!(long.chars().count(), MAX_FIELD_CHARS + 1);
         assert!(long.ends_with('…'));
+        let amps = clean(&"&".repeat(500));
+        assert!(amps.chars().count() <= MAX_FIELD_CHARS + 1);
     }
 
     #[test]

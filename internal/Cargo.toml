@@ -20,8 +20,9 @@ bundled-sqlite = ["rusqlite/bundled"]
 [dependencies]
 # Event schema, framing and peer credentials shared with the sensor.
 atala-protocol = { path = "protocol" }
-# geteuid for runtime-directory ownership checks, without unsafe code.
-rustix = { version = "1.1.6", features = ["process"] }
+# geteuid for runtime-directory ownership checks, and open(2) flags
+# (O_NOFOLLOW, O_NONBLOCK) for safe file reads, without unsafe code.
+rustix = { version = "1.1.6", features = ["process", "fs"] }
 # SQLite persistence (ADR 0004). Default features off: no statement cache or
 # wasm support needed.
 rusqlite = { version = "0.40.2", default-features = false }

@@ -35,6 +35,66 @@ All notable changes to this project are documented here. The format follows
   disable`.
 - The planned-command mechanism (exit code 3) has no commands left.
 
+### Fixed — review of Phases 1–5
+
+- `atala diagnostics` no longer quotes configuration contents in errors
+  and no longer panics on a clock earlier than the last run.
+- D-Bus notifications: replies have a 5 s deadline per call in total (a
+  slow peer can no longer stall a run), error text from the bus is clipped
+  and stripped of control characters, and markup escaping counts towards
+  the field limit.
+- Storage schema v6: `events`, `changes` and `alerts` use `AUTOINCREMENT`,
+  so ids are never reused after retention deletes the newest rows. v5
+  databases with reused ids are repaired, and the detection cursor is
+  reset when it is ahead. Detection notes events and changes deleted by
+  retention before it evaluated them.
+- Exec paths: the collector resolves relative and descriptor paths
+  (`./x`, `/dev/fd/3`) from `/proc/<pid>/cwd` and `/proc/<pid>/exe` for the
+  user's own processes and stores them as `resolved_path`; rules see the
+  resolved, normalized path, with `path_raw`, `path_unresolved` and
+  `path_inherited` fields. Forked children without their own exec use their
+  parent's program. Integrity lookups follow merged-`/usr` aliases.
+- New rule `process.exec-from-memory` (memfd or unresolved descriptor
+  execution). An exec path the sensor could not read, or that was
+  truncated, is resolved from `/proc/<pid>/exe` when possible.
+- Safe file reads: hashing, configuration and package-database reads open
+  files non-blocking and check that the descriptor is a regular file, so a
+  FIFO or device (`--config /dev/zero`) can no longer hang a scan. Walked
+  and integrity-checked files are opened with `O_NOFOLLOW`.
+- Storage refuses a state directory owned by another user and an
+  `atala.db` that is a symbolic link; it no longer chmods a link target.
+- Persistence scans: a subdirectory removed during the scan no longer marks
+  the whole target missing; directory listings are bounded by
+  `watch.max_entries`; targets that stop being scanned are reported as
+  coverage lost; `~/.local/share/systemd/user` and `/etc/xdg/systemd/user`
+  are watched. Expired changes are pruned before a scan is stored, so a
+  database at its size cap recovers. Package activity is sampled at the
+  start and end of a scan.
+- Inventory: user unit directories follow systemd's search order; multi-arch
+  packages and sockets that share addresses get distinct keys; kernel
+  threads are no longer counted as permission-denied; helper commands run
+  with a fixed `PATH` and a minimal environment.
+- Health: an open sensor session whose sensor is gone is reported as
+  unavailable; the services check reports a host not booted with systemd.
+- Detection: every new inventory snapshot is compared with the baseline in
+  order (a difference that appeared and disappeared between runs is
+  reported); a baseline record reports only fields that changed since the
+  previous snapshot; a pruned previous snapshot is replaced by the newest
+  older one instead of re-reporting everything.
+- Rules: `filesystem.sshd-config` also fires when a file is removed;
+  `process.exec-from-hidden-dir` no longer excludes all of `~/.local`, only
+  `~/.local/bin` and common tool directories;
+  `correlation.temp-exec-then-persistence` requires the exec to come first.
+- Sensor: capabilities are cleared and verified after attaching (also when
+  started without root), writes to the collector time out after 10 s, the
+  ring buffer is drained in bounded passes, and the lineage table sweep
+  runs at most once per second. The collector refuses to replace a socket
+  another collector listens on, and the `Hello` deadline is 5 s in total.
+- CLI: `--help` works after a subcommand (`atala alerts --help`);
+  diagnostics also redacts the canonical form of the home path; evidence
+  references are escaped in `atala alerts show`.
+- ADR 0003 now says that only the peer UID is checked.
+
 ### Added — CLI colour
 
 - Coloured terminal output: severities and scores by band, health and
@@ -53,7 +113,7 @@ All notable changes to this project are documented here. The format follows
   fields; unknown keys and fields are rejected at load time. Every rule
   documents its rationale and benign causes and ships fixtures that must
   and must not match.
-- 28 built-in rules: process (temporary and hidden-directory execution,
+- 28 built-in rules (29 since the review fixes): process (temporary and hidden-directory execution,
   shell from a document application), network (connection from a temporary
   directory, shell connecting out, listener from a user location),
   persistence (systemd user and system units, autostart, shell startup,

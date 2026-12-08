@@ -115,22 +115,35 @@ pub fn detect(paths: &HostPaths) -> Result<DbKind, String> {
     Err("no supported package database found (pacman, dpkg)".into())
 }
 
-/// Top-level directories that are symbolic links into `/usr` (merged-usr),
-/// as `(alias, target)` host paths.
+/// Directories that are symbolic links into `/usr` (merged-usr, and
+/// `/usr/sbin -> bin` on Arch), as `(alias, target)` host paths.
 fn usr_aliases(paths: &HostPaths) -> Vec<(String, String)> {
-    ["/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"]
-        .iter()
-        .filter_map(|top| {
-            let t = std::fs::read_link(paths.path(top)).ok()?;
-            let t = t.to_string_lossy();
-            let abs = if t.starts_with('/') {
-                t.trim_end_matches('/').to_owned()
-            } else {
-                format!("/{}", t.trim_end_matches('/'))
-            };
-            Some(((*top).to_owned(), abs))
-        })
-        .collect()
+    [
+        "/bin",
+        "/sbin",
+        "/lib",
+        "/lib32",
+        "/lib64",
+        "/libx32",
+        "/usr/sbin",
+    ]
+    .iter()
+    .filter_map(|top| {
+        let t = std::fs::read_link(paths.path(top)).ok()?;
+        let t = t.to_string_lossy();
+        let abs = if t.starts_with('/') {
+            t.trim_end_matches('/').to_owned()
+        } else {
+            // Relative to the link's own directory.
+            let parent = Path::new(top).parent()?.to_str()?.trim_end_matches('/');
+            format!("{parent}/{}", t.trim_end_matches('/'))
+        };
+        Some((
+            (*top).to_owned(),
+            atala_protocol::event::normalize_path(&abs),
+        ))
+    })
+    .collect()
 }
 
 struct Filter {
@@ -158,14 +171,7 @@ impl Filter {
 }
 
 fn read_bounded(path: &Path, max: u64) -> std::io::Result<Vec<u8>> {
-    let mut buf = Vec::new();
-    std::fs::File::open(path)?
-        .take(max.saturating_add(1))
-        .read_to_end(&mut buf)?;
-    if buf.len() as u64 > max {
-        return Err(std::io::Error::other("file too large"));
-    }
-    Ok(buf)
+    crate::hashing::read_regular(path, crate::hashing::Follow::Yes, max)
 }
 
 /// Load ownership and references for files directly in `dirs`.
@@ -478,6 +484,18 @@ mod tests {
         assert_eq!(f.accept("/usr/bin/ls").as_deref(), Some("/usr/bin/ls"));
         assert_eq!(f.accept("usr/bin/sub/x"), None);
         assert_eq!(f.accept("/usr/sbin/x"), None);
+    }
+
+    #[test]
+    fn relative_alias_links_resolve_from_their_own_directory() {
+        let tmp = crate::testutil::TempDir::new("pkgdb-alias");
+        std::fs::create_dir_all(tmp.path().join("usr/bin")).unwrap();
+        std::os::unix::fs::symlink("usr/bin", tmp.path().join("sbin")).unwrap();
+        std::os::unix::fs::symlink("bin", tmp.path().join("usr/sbin")).unwrap();
+        let paths = HostPaths::fixture(tmp.path(), None);
+        let a = usr_aliases(&paths);
+        assert!(a.contains(&("/sbin".into(), "/usr/bin".into())));
+        assert!(a.contains(&("/usr/sbin".into(), "/usr/bin".into())));
     }
 
     #[test]

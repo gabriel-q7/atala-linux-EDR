@@ -123,11 +123,13 @@ pub fn collect(paths: &HostPaths) -> SourceReport<Process> {
                     None => (Some(text), ExeStatus::Available),
                 }
             }
+            // Kernel threads have no executable; reading their link can
+            // also fail with EACCES, which is not a visibility gap.
+            Err(_) if kernel_thread => (None, ExeStatus::KernelThread),
             Err(e) if e.kind() == ErrorKind::PermissionDenied => {
                 denied += 1;
                 (None, ExeStatus::PermissionDenied)
             }
-            Err(_) if kernel_thread => (None, ExeStatus::KernelThread),
             Err(_) => (None, ExeStatus::Unavailable),
         };
 

@@ -90,7 +90,7 @@ See [ADR 0009](../adr/0009-detection-engine.md) and
 [07-detection-strategy.md](07-detection-strategy.md).
 
 - Declarative TOML rule format with load-time validation (unknown keys and
-  fields rejected); 28 built-in rules in [rules/](../rules/README.md), each
+  fields rejected); 29 built-in rules in [rules/](../rules/README.md), each
   with fixtures that must and must not match.
 - Facts from runtime events (with process lineage and integrity verdicts),
   persistence and integrity changes, and the newest inventory snapshot

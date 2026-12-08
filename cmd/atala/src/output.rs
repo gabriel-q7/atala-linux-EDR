@@ -185,6 +185,13 @@ pub fn sanitize(s: &str) -> String {
     out
 }
 
+/// [`sanitize`] each line of a multi-line message, keeping the newlines.
+/// Error messages can quote untrusted input (arguments, paths, replies
+/// from the session bus).
+pub fn sanitize_lines(s: &str) -> String {
+    s.split('\n').map(sanitize).collect::<Vec<_>>().join("\n")
+}
+
 fn cell(s: &str) -> String {
     let clean = sanitize(s);
     if clean.chars().count() <= MAX_CELL {
@@ -259,6 +266,11 @@ mod tests {
         assert_eq!(sanitize("a\x1b[2Jb"), "a\\u{1b}[2Jb");
         assert_eq!(sanitize("x\ny"), "x\\u{a}y");
         assert_eq!(sanitize("evil\u{202E}txt.exe"), "evil\\u{202e}txt.exe");
+    }
+
+    #[test]
+    fn sanitize_lines_keeps_newlines_only() {
+        assert_eq!(sanitize_lines("a\x1b[2J\nb\r"), "a\\u{1b}[2J\nb\\u{d}");
     }
 
     #[test]

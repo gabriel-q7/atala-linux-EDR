@@ -8,7 +8,7 @@ home (for example ~/.cache/.x or ~/.config/updater), where file managers do
 not show it."""
 false_positives = [
   "Developer toolchains installed in the home (rustup, nvm, pyenv, SDKMAN, Go)",
-  "Applications that keep helper binaries under ~/.config or ~/.var",
+  "Applications that keep helper binaries under ~/.config, ~/.var or ~/.local/share",
 ]
 attack = ["T1564.001"]
 
@@ -19,7 +19,18 @@ all = [
   { field = "path", glob = ["/home/*/.*/**", "/root/.*/**"] },
 ]
 none = [ { field = "path", glob = [
-  "/home/*/.local/**", "/root/.local/**",
+  # ~/.local is only partly excluded: malware also hides in
+  # ~/.local/share/<name>. Programs installed directly in ~/.local/bin and
+  # common tool locations are not reported.
+  "/home/*/.local/bin/*", "/root/.local/bin/*",
+  "/home/*/.local/lib/python*/**", "/home/*/.local/pipx/**",
+  "/home/*/.local/share/pipx/**", "/home/*/.local/share/flatpak/**",
+  "/home/*/.local/share/Steam/**", "/home/*/.local/share/JetBrains/**",
+  "/home/*/.local/share/pnpm/**", "/home/*/.local/share/uv/**",
+  "/home/*/.local/share/mise/**", "/home/*/.local/share/fnm/**",
+  "/home/*/.local/share/nvim/**", "/home/*/.local/share/containers/**",
+  "/home/*/.local/share/virtualenvs/**", "/home/*/.local/share/pypoetry/**",
+  "/home/*/.local/share/claude/**",
   "/home/*/.cargo/**", "/root/.cargo/**",
   "/home/*/.rustup/**", "/root/.rustup/**",
   "/home/*/.nvm/**", "/home/*/.pyenv/**", "/home/*/.sdkman/**",
@@ -53,3 +64,23 @@ fields = { kind = "process_exec", path = "/home/u/.cargo/bin/rg" }
 name = "visible home folder"
 expect = false
 fields = { kind = "process_exec", path = "/home/u/bin/tool" }
+
+[[test]]
+name = "binary in an unknown ~/.local/share folder"
+expect = true
+fields = { kind = "process_exec", path = "/home/u/.local/share/updater/updater" }
+
+[[test]]
+name = "binary in a hidden folder inside ~/.local/bin"
+expect = true
+fields = { kind = "process_exec", path = "/home/u/.local/bin/.x/run" }
+
+[[test]]
+name = "tool installed in ~/.local/bin"
+expect = false
+fields = { kind = "process_exec", path = "/home/u/.local/bin/claude" }
+
+[[test]]
+name = "flatpak user installation"
+expect = false
+fields = { kind = "process_exec", path = "/home/u/.local/share/flatpak/app/x/current/active/files/bin/x" }

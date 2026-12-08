@@ -645,6 +645,22 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+impl ConfigError {
+    /// What went wrong without quoting the file: parse errors include the
+    /// offending line, which can hold paths and allowlist subjects. Used
+    /// where output may be shared (`atala diagnostics`).
+    pub fn summary(&self) -> String {
+        match self {
+            Self::Io { error, .. } => format!("unreadable ({})", error.kind()),
+            Self::TooLarge { .. } => format!("larger than {MAX_CONFIG_BYTES} bytes"),
+            Self::Parse { .. } => "not valid TOML or has unknown keys".into(),
+            Self::Invalid { problems, .. } => {
+                format!("{} invalid settings", problems.len())
+            }
+        }
+    }
+}
+
 /// Per-user configuration path, if a home or XDG directory is known.
 pub fn user_config_path(paths: &HostPaths) -> Option<PathBuf> {
     let xdg = std::env::var_os("XDG_CONFIG_HOME")
@@ -656,18 +672,21 @@ pub fn user_config_path(paths: &HostPaths) -> Option<PathBuf> {
 
 /// Read and validate one configuration file.
 pub fn load_file(path: &Path) -> Result<Config, ConfigError> {
-    let meta = std::fs::metadata(path).map_err(|error| ConfigError::Io {
-        path: path.to_owned(),
-        error,
-    })?;
-    if meta.len() > MAX_CONFIG_BYTES {
-        return Err(ConfigError::TooLarge {
+    // A symbolic link is followed (dotfile managers link configuration
+    // files); FIFOs and devices (`--config /dev/zero`) are refused.
+    let bytes = crate::hashing::read_regular(path, crate::hashing::Follow::Yes, MAX_CONFIG_BYTES)
+        .map_err(|error| match error.kind() {
+        std::io::ErrorKind::FileTooLarge => ConfigError::TooLarge {
             path: path.to_owned(),
-        });
-    }
-    let text = std::fs::read_to_string(path).map_err(|error| ConfigError::Io {
+        },
+        _ => ConfigError::Io {
+            path: path.to_owned(),
+            error,
+        },
+    })?;
+    let text = String::from_utf8(bytes).map_err(|_| ConfigError::Io {
         path: path.to_owned(),
-        error,
+        error: std::io::Error::new(std::io::ErrorKind::InvalidData, "not UTF-8"),
     })?;
     let config = Config::from_toml(&text).map_err(|message| ConfigError::Parse {
         path: path.to_owned(),

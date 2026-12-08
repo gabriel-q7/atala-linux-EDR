@@ -38,7 +38,10 @@ impl Outcome {
         Self {
             code,
             stdout: String::new(),
-            stderr: format!("atala: {message}\n"),
+            stderr: format!(
+                "atala: {}\n",
+                crate::output::sanitize_lines(&message.to_string())
+            ),
         }
     }
 }
@@ -844,6 +847,7 @@ fn collect_cmd(
         max_database_mb: c.retention.max_database_mb,
         duration: duration.map(Duration::from_secs),
         max_sessions: None,
+        proc_root: Some(paths.path("/proc")),
     };
     let me = euid()
         .map(|u| u.to_string())

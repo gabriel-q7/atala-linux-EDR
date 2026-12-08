@@ -308,8 +308,17 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         }
     }
 
+    // `--help` anywhere (`atala alerts --help`) or `atala help TOPIC` shows
+    // the usage, whatever else is on the line.
+    if words.iter().any(|w| matches!(*w, "-h" | "--help")) || words.first() == Some(&"help") {
+        return Ok(Invocation {
+            command: Command::Help,
+            json: false,
+            config: None,
+        });
+    }
     let command = match words.as_slice() {
-        [] | ["help"] | ["-h"] | ["--help"] => Command::Help,
+        [] => Command::Help,
         ["version"] | ["-V"] | ["--version"] => Command::Version,
         ["status"] => Command::Status,
         ["health"] => Command::Health,
@@ -579,6 +588,10 @@ mod tests {
     #[test]
     fn basic_commands() {
         assert_eq!(cmd(&[]), Command::Help);
+        assert_eq!(cmd(&["alerts", "--help"]), Command::Help);
+        assert_eq!(cmd(&["rules", "disable", "-h"]), Command::Help);
+        assert_eq!(cmd(&["help", "alerts"]), Command::Help);
+        assert_eq!(cmd(&["events", "--json", "--help"]), Command::Help);
         assert_eq!(cmd(&["--version"]), Command::Version);
         assert_eq!(cmd(&["status"]), Command::Status);
         assert_eq!(cmd(&["health"]), Command::Health);

@@ -71,9 +71,20 @@ operations, no XDP/TC programs that drop packets).
 - Runs two read-only helper programs with fixed arguments, no shell, a
   timeout and a capped output size: `systemctl list-unit-files|list-units|
   is-system-running` and, on rpm systems, `rpm -qa --qf ...`. Collected data
-  is never used to build a command line.
-- Writes only its own database (directory `0700`, file `0600`) and refuses a
-  state directory accessible by other users.
+  is never used to build a command line. Helper commands are looked up in
+  the system directories only (`/usr/local/sbin` … `/bin`, not the user's
+  `PATH`) and run with an empty environment except `HOME`,
+  `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS`.
+- Writes only its own database (directory `0700`, file `0600`). It refuses
+  a state directory accessible by other users or owned by another user, and
+  a database file that is a symbolic link or not the user's own regular
+  file; permissions are tightened on the opened file, never on a link
+  target.
+- Files are read without blocking (`O_NONBLOCK`) and only if the opened
+  descriptor is a regular file, so a FIFO or device put in place of a
+  watched file, a configuration file (`--config /dev/zero`) or a package
+  database file cannot hang or flood Atala. Files found by a directory
+  walk or the integrity check are opened with `O_NOFOLLOW`.
 - Output to the terminal escapes control and bidirectional-override
   characters from collected strings.
 
@@ -119,17 +130,23 @@ Design and rationale: [ADR 0006](../adr/0006-sensor-design.md).
   to the collector socket and check its peer UID (refuses to send anything
   to an unexpected peer); load and attach; drop to `nobody`
   (`setgroups([])`, `setgid`, `setuid`, verified that root cannot be
-  regained, then `PR_SET_NO_NEW_PRIVS`). The workspace forbids `unsafe`;
+  regained), clear every capability and verify none is left (this also
+  covers a sensor started as a non-root user with `CAP_BPF` +
+  `CAP_PERFMON`), then `PR_SET_NO_NEW_PRIVS`. Writes to the collector time
+  out after 10 s, so a collector that stops reading makes the sensor stop
+  and detach instead of hanging. The workspace forbids `unsafe`;
   the eBPF crate, which needs it, is outside the workspace.
 - **Collector** (`atala events collect`) runs as the user: no privileges.
   Socket in a private runtime directory (`0700`, owned by the user; any
   other owner or mode is refused), socket `0600`, never in the abstract
   namespace. Stale sockets are replaced only if they are the user's own
-  sockets.
+  sockets and nobody is listening on them (a second collector refuses to
+  start instead of taking over the first one's socket).
 - **Peer checks**: every connection's `SO_PEERCRED` UID must equal
   `collector.sensor_uid` (default 0) before anything is read.
 - **Untrusted input**: frames over `ipc.max_frame_bytes` are rejected before
-  allocation; the first message must be `Hello` with protocol 1 within 5 s;
+  allocation; the first message must be `Hello` with protocol 1 within 5 s
+  in total (not per read);
   unknown message types, unknown fields and oversized strings are rejected;
   invalid events are counted, not stored. The frame decoder is exercised
   with pseudo-random input in unit tests.

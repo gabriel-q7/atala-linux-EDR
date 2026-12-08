@@ -12,6 +12,8 @@ use crate::watch::{Category, Entry};
 
 /// Exec/exit events loaded to rebuild lineage for the first new events.
 const MAX_LINEAGE_EVENTS: u32 = 200_000;
+/// Inventory snapshots compared with the baseline in one run.
+const MAX_SNAPSHOTS_PER_RUN: u32 = 20;
 
 /// Signals stay available for correlation this long (the largest allowed
 /// correlation window).
@@ -48,6 +50,17 @@ fn gather_facts(
             "detection.max_events_per_run = {max} reached; the remaining events are evaluated by the next run"
         ));
     }
+    // Ids are never reused (schema v6), so a gap after the cursor means
+    // retention deleted events before any run evaluated them.
+    if let Some((first, _, _)) = events.first() {
+        let lost = first - cursor.event - 1;
+        if lost > 0 {
+            notes.push(format!(
+                "{lost} events were deleted by retention (retention.events_days) before \
+                 detection evaluated them; run 'atala detect' more often than that"
+            ));
+        }
+    }
     if let Some((last, _, _)) = events.last() {
         next.event = *last;
         let sessions: Vec<i64> = events
@@ -67,6 +80,15 @@ fn gather_facts(
 
     // Persistence and integrity changes.
     let changes = store.changes_after(cursor.change)?;
+    if let Some(first) = changes.first() {
+        let lost = first.id - cursor.change - 1;
+        if lost > 0 {
+            notes.push(format!(
+                "{lost} changes were deleted by retention (retention.changes_days) before \
+                 detection evaluated them"
+            ));
+        }
+    }
     if let Some(last) = changes.last() {
         next.change = last.id;
         let activity = store.scan_package_activity()?;
@@ -83,30 +105,54 @@ fn gather_facts(
         }
     }
 
-    // Latest inventory snapshot against the baseline.
-    if let Some((id, created)) = store.newest_snapshot_after(cursor.snapshot)? {
-        next.snapshot = id;
-        match store.baseline_snapshot_id()? {
-            Some(b) if b != id => {
-                let baseline = store.snapshot_records(b)?;
-                let latest = store.snapshot_records(id)?;
-                let previous = if cursor.snapshot > 0
-                    && cursor.snapshot != b
-                    && store.snapshot_exists(cursor.snapshot)?
-                {
-                    Some(store.snapshot_records(cursor.snapshot)?)
-                } else {
-                    None
-                };
-                out.extend(facts::baseline_facts(
-                    id,
-                    created,
-                    &baseline,
-                    previous.as_ref(),
-                    &latest,
-                ));
+    // Every new inventory snapshot against the baseline, oldest first, each
+    // compared with the one before it: a difference that came and went
+    // between two detection runs is still reported.
+    let new = store.snapshots_after(cursor.snapshot, MAX_SNAPSHOTS_PER_RUN)?;
+    if let Some(&(last, _)) = new.last() {
+        next.snapshot = last;
+    }
+    let total = store.count_snapshots_after(cursor.snapshot)?;
+    if total > new.len() as u64 {
+        notes.push(format!(
+            "{} older snapshots were not compared with the baseline (at most {MAX_SNAPSHOTS_PER_RUN} per run)",
+            total - new.len() as u64
+        ));
+    }
+    if let (Some(b), Some(&(first, _))) = (store.baseline_snapshot_id()?, new.first()) {
+        let baseline = store.snapshot_records(b)?;
+        // The last snapshot evaluated, or the newest older one left after
+        // retention: without it every difference would be reported again.
+        let mut previous = match cursor.snapshot {
+            0 => None,
+            c if c == b => None,
+            c => {
+                if !store.snapshot_exists(c)? {
+                    notes.push(format!(
+                        "snapshot #{c}, evaluated by the last detection run, was deleted; \
+                         compared with the newest older snapshot instead"
+                    ));
+                }
+                match store.snapshot_before(first, b)? {
+                    Some(p) => Some(store.snapshot_records(p)?),
+                    None => None,
+                }
             }
-            _ => {}
+        };
+        for (id, created) in new {
+            if id == b {
+                previous = None;
+                continue;
+            }
+            let latest = store.snapshot_records(id)?;
+            out.extend(facts::baseline_facts(
+                id,
+                created,
+                &baseline,
+                previous.as_ref(),
+                &latest,
+            ));
+            previous = Some(latest);
         }
     }
     Ok(out)
@@ -192,6 +238,76 @@ mod tests {
     use crate::testutil::TempDir;
     use atala_protocol::event::{Event, EventData, ParentSource, Process};
 
+    fn add_snapshot(store: &Store, id: i64, baseline: bool, users: &[(&str, u32)]) {
+        store
+            .conn
+            .execute(
+                "INSERT INTO snapshots (id, created_at, atala_version, kernel, is_baseline) \
+                 VALUES (?1, ?1, 'test', 'test', ?2)",
+                rusqlite::params![id, i64::from(baseline)],
+            )
+            .unwrap();
+        for (name, uid) in users {
+            store
+                .conn
+                .execute(
+                    "INSERT INTO records (snapshot_id, source, key, data) VALUES (?1, 'users', ?2, ?3)",
+                    rusqlite::params![
+                        id,
+                        format!("user:{name}"),
+                        format!(r#"{{"name":"{name}","uid":{uid},"gid":{uid},"home":"/h","shell":"/bin/sh"}}"#)
+                    ],
+                )
+                .unwrap();
+        }
+    }
+
+    fn baseline_facts_since(store: &Store, snapshot: i64) -> (Vec<(String, String)>, Vec<String>) {
+        let cursor = Cursor {
+            snapshot,
+            ..Default::default()
+        };
+        let (mut next, mut notes, mut pending) = (cursor, Vec::new(), false);
+        let facts = gather_facts(
+            store,
+            &Config::default(),
+            &cursor,
+            &mut next,
+            &mut notes,
+            &mut pending,
+        )
+        .unwrap();
+        let found = facts
+            .iter()
+            .filter(|f| f.source == crate::detect::FactSource::Baseline)
+            .map(|f| (f.subject.clone(), f.get("kind").unwrap().to_owned()))
+            .collect();
+        (found, notes)
+    }
+
+    #[test]
+    fn every_new_snapshot_is_compared_and_pruned_previous_is_replaced() {
+        let tmp = TempDir::new("detect-snapshots");
+        let store = Store::open(&tmp.path().join("s")).unwrap();
+        add_snapshot(&store, 1, true, &[("a", 1000)]);
+        // A uid 0 account appears in snapshot 2 and is gone by snapshot 3.
+        add_snapshot(&store, 2, false, &[("a", 1000), ("evil", 0)]);
+        add_snapshot(&store, 3, false, &[("a", 1000)]);
+        let (found, _) = baseline_facts_since(&store, 1);
+        assert_eq!(found, vec![("user:evil".to_owned(), "added".to_owned())]);
+
+        // The snapshot the last run evaluated (#4) was deleted; #2 stands in
+        // for it, so 'evil' is not reported again.
+        add_snapshot(&store, 5, false, &[("a", 1000), ("evil", 0)]);
+        store
+            .conn
+            .execute("DELETE FROM snapshots WHERE id = 3", [])
+            .unwrap();
+        let (found, notes) = baseline_facts_since(&store, 4);
+        assert!(found.is_empty(), "{found:?}");
+        assert!(notes.iter().any(|n| n.contains("was deleted")), "{notes:?}");
+    }
+
     fn exec(seq: u64, pid: u32, ppid: u32, path: &str, t: u64) -> Event {
         Event {
             seq,
@@ -209,6 +325,7 @@ mod tests {
             data: EventData::ProcessExec {
                 path: path.into(),
                 path_truncated: false,
+                resolved_path: None,
             },
         }
     }
@@ -318,6 +435,70 @@ mod tests {
             })
             .unwrap();
         assert!(since.is_empty());
+    }
+
+    /// Retention that empties the events table must not let ids restart
+    /// below the cursor (schema v6), and deleted unevaluated events are noted.
+    #[test]
+    fn ids_are_not_reused_after_retention_and_gaps_are_noted() {
+        let tmp = TempDir::new("detect-ids");
+        let mut store = Store::open(&tmp.path().join("s")).unwrap();
+        let cfg = Config::default();
+        let engine = Engine::new(
+            super::super::builtin::load(Some("/home/u")).unwrap(),
+            &cfg.detection,
+            Some("/home/u"),
+        )
+        .unwrap();
+        let start = SessionStart {
+            started_at: 1,
+            sensor_version: "t",
+            peer_uid: 0,
+            peer_pid: 1,
+            sources: &[],
+            capabilities_json: "{}",
+        };
+        let session = store.begin_session(&start).unwrap();
+        let t0 = crate::time::now_unix() - 100;
+        let batch: Vec<Event> = (1..=3)
+            .map(|i| exec(i, 10 + i as u32, 1, "/usr/bin/true", t0))
+            .collect();
+        store.insert_events(session, &batch, 1024).unwrap();
+        let o = run(&mut store, &engine, &cfg).unwrap();
+        assert_eq!(o.committed.run.facts, 3);
+        // Retention deletes everything, including the session.
+        assert_eq!(store.prune_events(u64::MAX / 2).unwrap(), 3);
+        let session = store.begin_session(&start).unwrap();
+        store.insert_events(session, &batch, 1024).unwrap();
+        let o = run(&mut store, &engine, &cfg).unwrap();
+        assert_eq!(o.committed.run.facts, 3, "new ids are above the cursor");
+        assert!(
+            o.committed
+                .run
+                .notes
+                .iter()
+                .all(|n| !n.contains("deleted by retention"))
+        );
+        // Two unevaluated events deleted, one left: the gap is noted.
+        let more: Vec<Event> = (4..=6)
+            .map(|i| exec(i, 10 + i as u32, 1, "/usr/bin/true", t0))
+            .collect();
+        store.insert_events(session, &more, 1024).unwrap();
+        store
+            .conn
+            .execute("DELETE FROM events WHERE id IN (7, 8)", [])
+            .unwrap();
+        let o = run(&mut store, &engine, &cfg).unwrap();
+        assert_eq!(o.committed.run.facts, 1);
+        assert!(
+            o.committed
+                .run
+                .notes
+                .iter()
+                .any(|n| n.starts_with("2 events were deleted by retention")),
+            "{:?}",
+            o.committed.run.notes
+        );
     }
 
     #[test]

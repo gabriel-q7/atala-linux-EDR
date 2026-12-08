@@ -320,13 +320,38 @@ impl Store {
     }
 
     /// Id and creation time of the newest snapshot, if newer than `after`.
-    pub fn newest_snapshot_after(&self, after: i64) -> Result<Option<(i64, u64)>, StorageError> {
+    /// Snapshots newer than `after`, oldest first. At most `limit`: when
+    /// there are more, the newest are returned.
+    pub fn snapshots_after(&self, after: i64, limit: u32) -> Result<Vec<(i64, u64)>, StorageError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, created_at FROM \
+               (SELECT id, created_at FROM snapshots WHERE id > ?1 ORDER BY id DESC LIMIT ?2) \
+             ORDER BY id",
+        )?;
+        let rows = stmt.query_map(params![after, i64::from(limit)], |r| {
+            Ok((r.get::<_, i64>(0)?, to_u64(r.get(1)?)))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Number of snapshots newer than `after`.
+    pub fn count_snapshots_after(&self, after: i64) -> Result<u64, StorageError> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM snapshots WHERE id > ?1",
+            params![after],
+            |r| r.get(0),
+        )?;
+        Ok(to_u64(n))
+    }
+
+    /// The newest snapshot older than `before`, other than `except`.
+    pub fn snapshot_before(&self, before: i64, except: i64) -> Result<Option<i64>, StorageError> {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, created_at FROM snapshots WHERE id > ?1 ORDER BY id DESC LIMIT 1",
-                params![after],
-                |r| Ok((r.get::<_, i64>(0)?, to_u64(r.get(1)?))),
+                "SELECT id FROM snapshots WHERE id < ?1 AND id != ?2 ORDER BY id DESC LIMIT 1",
+                params![before, except],
+                |r| r.get(0),
             )
             .optional()?)
     }

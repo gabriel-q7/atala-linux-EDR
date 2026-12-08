@@ -48,6 +48,47 @@ pub struct Settings {
     pub duration: Option<Duration>,
     /// Stop after this many sessions ended (tests).
     pub max_sessions: Option<u32>,
+    /// `/proc` used to resolve relative and descriptor exec paths
+    /// (`None`: do not resolve).
+    pub proc_root: Option<PathBuf>,
+}
+
+/// Fill `resolved_path` of an exec event whose path does not name the
+/// program (`./x`, `/dev/fd/3`) or is incomplete (truncated, or unreadable
+/// by the sensor): the working directory joined with a relative path, or
+/// `/proc/<pid>/exe` otherwise. Readable only for the collector user's own
+/// processes, and only while the process lives; otherwise the event is
+/// stored as received. Nothing else is read.
+pub fn resolve_exec(proc_root: &Path, e: &mut Event) {
+    use atala_protocol::event::{
+        EventData, MAX_PATH_BYTES, exec_path_needs_resolving, normalize_path,
+    };
+    let pid = e.process.pid;
+    let EventData::ProcessExec {
+        path,
+        path_truncated,
+        resolved_path,
+    } = &mut e.data
+    else {
+        return;
+    };
+    let incomplete = path.is_empty() || *path_truncated;
+    if resolved_path.is_some() || !(incomplete || exec_path_needs_resolving(path)) {
+        return;
+    }
+    let dir = proc_root.join(pid.to_string());
+    let target = if incomplete || path.starts_with('/') {
+        std::fs::read_link(dir.join("exe")).ok()
+    } else {
+        std::fs::read_link(dir.join("cwd"))
+            .ok()
+            .map(|cwd| cwd.join(&*path))
+    };
+    if let Some(t) = target.and_then(|t| t.to_str().map(normalize_path)) {
+        if t.starts_with('/') && t.len() <= MAX_PATH_BYTES && !t.contains('\0') {
+            *resolved_path = Some(t);
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -110,6 +151,14 @@ pub fn bind(socket: &Path) -> Result<UnixListener, CollectorError> {
     }
     match std::fs::symlink_metadata(socket) {
         Ok(m) if m.file_type().is_socket() && m.uid() == euid => {
+            // A socket someone answers on belongs to a running collector:
+            // replacing it would silently take its sensor connections.
+            if UnixStream::connect(socket).is_ok() {
+                return Err(setup(format!(
+                    "another collector is already listening on {}",
+                    socket.display()
+                )));
+            }
             // A stale socket from an earlier run; nobody else can create
             // files in this directory.
             std::fs::remove_file(socket)
@@ -162,13 +211,40 @@ fn frame_reason(e: &FrameError) -> String {
     }
 }
 
+/// Reads from a stream until a fixed deadline: the timeout of each read is
+/// the time left, so a peer sending one byte at a time cannot stretch it.
+struct DeadlineReader<'a> {
+    stream: &'a UnixStream,
+    deadline: Instant,
+}
+
+impl io::Read for DeadlineReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let left = self.deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.stream.set_read_timeout(Some(left))?;
+        io::Read::read(&mut self.stream, buf)
+    }
+}
+
 /// Reader thread: validates frames and feeds the bounded queue.
-fn reader(mut stream: UnixStream, max: u32, tx: SyncSender<Item>, shared: Arc<Shared>) {
+fn reader(
+    mut stream: UnixStream,
+    max: u32,
+    proc_root: Option<PathBuf>,
+    tx: SyncSender<Item>,
+    shared: Arc<Shared>,
+) {
     let end = |tx: &SyncSender<Item>, reason: String| {
         let _ = tx.send(Item::End(reason));
     };
-    let _ = stream.set_read_timeout(Some(HELLO_TIMEOUT));
-    match frame::recv(&mut stream, max) {
+    let mut hello = DeadlineReader {
+        stream: &stream,
+        deadline: Instant::now() + HELLO_TIMEOUT,
+    };
+    match frame::recv(&mut hello, max) {
         Ok(Message::Hello {
             protocol,
             sensor_version,
@@ -216,10 +292,13 @@ fn reader(mut stream: UnixStream, max: u32, tx: SyncSender<Item>, shared: Arc<Sh
     let _ = stream.set_read_timeout(None);
     loop {
         match frame::recv(&mut stream, max) {
-            Ok(Message::Event(event)) => {
+            Ok(Message::Event(mut event)) => {
                 if event.validate().is_err() {
                     shared.rejected.fetch_add(1, Ordering::Relaxed);
                     continue;
+                }
+                if let Some(root) = &proc_root {
+                    resolve_exec(root, &mut event);
                 }
                 shared.received.fetch_add(1, Ordering::Relaxed);
                 match tx.try_send(Item::Event(event)) {
@@ -330,7 +409,8 @@ fn serve(
     let handle = {
         let shared = Arc::clone(&shared);
         let max = settings.max_frame_bytes;
-        std::thread::spawn(move || reader(stream, max, tx, shared))
+        let proc_root = settings.proc_root.clone();
+        std::thread::spawn(move || reader(stream, max, proc_root, tx, shared))
     };
     let mut session = Session {
         store,
@@ -523,7 +603,55 @@ mod tests {
             max_database_mb: 256,
             duration: Some(Duration::from_secs(10)),
             max_sessions: Some(1),
+            proc_root: None,
         }
+    }
+
+    #[test]
+    fn exec_paths_are_resolved_from_proc() {
+        use atala_protocol::event::EventData;
+        let tmp = TempDir::new("resolve-exec");
+        let proc = tmp.path().join("proc");
+        std::fs::create_dir_all(proc.join("100")).unwrap();
+        std::os::unix::fs::symlink("/tmp/work", proc.join("100/cwd")).unwrap();
+        std::os::unix::fs::symlink("/memfd:x (deleted)", proc.join("100/exe")).unwrap();
+        let with_path = |p: &str| {
+            let mut e = event(1, "process_exec", 1);
+            e.process.pid = 100;
+            e.data = EventData::ProcessExec {
+                path: p.into(),
+                path_truncated: false,
+                resolved_path: None,
+            };
+            e
+        };
+        let resolved = |p: &str| {
+            let mut e = with_path(p);
+            resolve_exec(&proc, &mut e);
+            match e.data {
+                EventData::ProcessExec { resolved_path, .. } => resolved_path,
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(resolved("./payload").as_deref(), Some("/tmp/work/payload"));
+        assert_eq!(resolved("../x").as_deref(), Some("/tmp/x"));
+        assert_eq!(resolved("/dev/fd/3").as_deref(), Some("/memfd:x (deleted)"));
+        assert_eq!(resolved("/usr/bin/true"), None, "absolute paths are kept");
+        assert_eq!(
+            resolved("").as_deref(),
+            Some("/memfd:x (deleted)"),
+            "a path the sensor could not read comes from exe"
+        );
+        let mut gone = with_path("./x");
+        gone.process.pid = 999;
+        resolve_exec(&proc, &mut gone);
+        assert!(matches!(
+            gone.data,
+            EventData::ProcessExec {
+                resolved_path: None,
+                ..
+            }
+        ));
     }
 
     fn hello() -> Message {
@@ -684,7 +812,7 @@ mod tests {
         // Nobody drains the queue except for the hello: 2 slots for events.
         let h = {
             let shared = Arc::clone(&shared);
-            std::thread::spawn(move || reader(b, 65_536, tx, shared))
+            std::thread::spawn(move || reader(b, 65_536, None, tx, shared))
         };
         assert!(matches!(rx.recv().unwrap(), Item::Hello { .. }));
         std::thread::sleep(Duration::from_millis(200));
@@ -721,6 +849,42 @@ mod tests {
         // A stale socket of our own is replaced.
         std::fs::remove_file(private.join(SOCKET_FILE)).unwrap();
         drop(bind(&private.join(SOCKET_FILE)).unwrap());
-        assert!(bind(&private.join(SOCKET_FILE)).is_ok());
+        let live = bind(&private.join(SOCKET_FILE)).unwrap();
+        // A socket a collector is listening on is not taken over.
+        match bind(&private.join(SOCKET_FILE)) {
+            Err(e) => assert!(e.to_string().contains("already listening"), "{e}"),
+            Ok(_) => panic!("a live collector socket was replaced"),
+        }
+        drop(live);
+    }
+
+    #[test]
+    fn hello_deadline_is_total_not_per_read() {
+        use std::io::{Read, Write};
+        let (a, mut b) = UnixStream::pair().unwrap();
+        let writer = std::thread::spawn(move || {
+            // One byte every 50 ms: each read finishes in time, the whole
+            // message never does.
+            for _ in 0..40 {
+                if b.write_all(b"x").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let started = Instant::now();
+        let mut r = DeadlineReader {
+            stream: &a,
+            deadline: Instant::now() + Duration::from_millis(300),
+        };
+        let mut buf = [0u8; 1024];
+        let err = r.read_exact(&mut buf).unwrap_err();
+        assert!(matches!(
+            err.kind(),
+            io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+        ));
+        assert!(started.elapsed() < Duration::from_secs(1));
+        drop(a);
+        writer.join().unwrap();
     }
 }

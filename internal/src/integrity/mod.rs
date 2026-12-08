@@ -20,7 +20,7 @@ use std::os::unix::fs::MetadataExt;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Integrity as IntegrityConfig;
-use crate::hashing::{self, HashError};
+use crate::hashing::{self, Follow, HashError};
 use crate::inventory::files::{HashStatus, file_type_name};
 use crate::platform::HostPaths;
 use crate::watch::{Category, Entry, TargetReport, TargetState};
@@ -173,8 +173,10 @@ impl Checker<'_> {
             return Err(HashError::TooLarge);
         }
         let digest = match algorithm {
-            Algorithm::Sha256 => hashing::sha256_file(path, self.max_hash_bytes)?,
-            Algorithm::Md5 => hashing::digest_file::<md5::Md5>(path, self.max_hash_bytes, false)?.0,
+            Algorithm::Sha256 => hashing::sha256_file(path, Follow::No, self.max_hash_bytes)?,
+            Algorithm::Md5 => {
+                hashing::digest_file::<md5::Md5>(path, Follow::No, self.max_hash_bytes, false)?.0
+            }
         };
         self.summary.hashed += 1;
         self.new_cache.push(CacheEntry {

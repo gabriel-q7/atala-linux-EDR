@@ -15,7 +15,7 @@ writes Atala's own database, or list it in `detection.disabled_rules`.
 
 | Directory | Rules |
 |---|---|
-| `process/` | Execution from `/tmp`, `/var/tmp`, `/dev/shm`; from hidden directories in a home; shell started by a browser, office suite or document viewer |
+| `process/` | Execution from `/tmp`, `/var/tmp`, `/dev/shm`; from hidden directories in a home; from a memfd or an unresolved descriptor; shell started by a browser, office suite or document viewer |
 | `network/` | Outbound connection from a program in a temporary directory; a shell opening a connection; a listener running from a home or temporary directory |
 | `persistence/` | User and system systemd units, XDG autostart, shell startup files, cron and at, SSH keys added, SSH rc scripts |
 | `filesystem/` | `/etc/ld.so.preload`, sshd configuration, other security-sensitive configuration, new setuid/setgid executables |
@@ -75,14 +75,22 @@ Fields are strings. Unknown field names are rejected when a rule is loaded.
 - **Every source:** `source`, `subject`.
 - **`event`:** `kind` (`process_exec`, `process_exit`, `net_connect`,
   `net_listen`), `session`, `pid`, `ppid`, `uid`, `gid`, `comm`, `path`,
-  `name`, `dir`, `path_truncated`, `parent_path`, `parent_name`,
+  `name`, `dir`, `path_truncated`, `path_raw`, `path_unresolved`,
+  `path_inherited`, `parent_path`, `parent_name`,
   `integrity`, `package`, `local_addr`, `local_port`, `remote_addr`,
   `remote_port`, `local_scope`, `remote_scope`.
   - Scopes are `loopback`, `private`, `link_local`, `multicast`,
     `unspecified` or `public`.
   - `path` for network events, and `parent_*`, are known only when the exec
     was seen in the same sensor session.
-  - `integrity` and `package` come from the latest reconciliation.
+  - `path` is the resolved program path: relative and descriptor exec
+    paths are resolved by the collector when it can, and every path is
+    normalized. `path_raw` holds the path as received when it differs;
+    `path_unresolved = "true"` marks a relative or descriptor path that
+    could not be resolved; `path_inherited = "true"` marks a non-exec event
+    whose `path` is the parent's program (forked, no exec of its own).
+  - `integrity` and `package` come from the latest reconciliation; `/bin`,
+    `/sbin` and `/usr/sbin` paths are matched through their canonical path.
 - **`change`:** `kind` (`added`, `removed`, `modified`, `coverage_lost`,
   `coverage_restored`), `category`, `path`, `name`, `dir`, `changed` (field
   names), `reason`, `type`, `link_target`, `mode`, `owner`, `owner_uid`,

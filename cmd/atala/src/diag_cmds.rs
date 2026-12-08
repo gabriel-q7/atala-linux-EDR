@@ -228,15 +228,14 @@ fn detection_section(paths: &HostPaths, cfg: &config::Config) -> Value {
         .iter()
         .flat_map(atala_core::detect::run_rule_tests)
         .count();
-    let mut digest_input = String::new();
-    for r in &rules {
-        digest_input.push_str(&format!("{}\n{}\n", r.info.id, r.origin));
-    }
     json!({
         "enabled": cfg.detection.enabled,
         "after_reconcile": cfg.detection.after_reconcile,
         "rules": rules.len(),
-        "rules_enabled": rules.len() - disabled_config.len() - disabled_stored.len(),
+        "rules_enabled": rules
+            .iter()
+            .filter(|r| !disabled_config.contains(&r.info.id) && !stored.contains(&r.info.id))
+            .count(),
         "disabled_by_config": disabled_config,
         "disabled_by_rules_disable": disabled_stored,
         "allowlist_entries": cfg.detection.allow.len(),
@@ -275,7 +274,10 @@ fn build_report(inv: &crate::cli::Invocation, paths: &HostPaths) -> Value {
         "configuration": {
             "source": loaded.as_ref().map(|c| c.source.to_string()).ok(),
             "valid": loaded.is_ok(),
-            "error": loaded.as_ref().err().map(ToString::to_string),
+            // Not the full error: it quotes the configuration file.
+            "error": loaded.as_ref().err().map(|e| format!(
+                "{}; details: atala config validate", e.summary()
+            )),
             "retention": cfg.retention,
             "alerts": cfg.alerts,
         },
@@ -284,7 +286,11 @@ fn build_report(inv: &crate::cli::Invocation, paths: &HostPaths) -> Value {
         "health": {
             "overall": report.overall,
             "checks": report.checks.iter().map(|c| json!({
-                "name": c.name, "status": c.status, "detail": c.detail,
+                "name": c.name, "status": c.status,
+                "detail": match (&loaded, c.name) {
+                    (Err(e), "configuration") => e.summary(),
+                    _ => c.detail.clone(),
+                },
             })).collect::<Vec<_>>(),
         },
         "privacy": "No event contents, alert subjects, inventory records, allowlist subjects, \
@@ -349,6 +355,12 @@ pub fn diagnostics_cmd(inv: &crate::cli::Invocation, paths: &HostPaths) -> Outco
     if let Some(home) = paths.home() {
         redact(&mut report, &paths.host_display(home));
         redact(&mut report, &home.display().to_string());
+        // A home reached through a link (/home -> /var/home on Fedora
+        // Silverblue) appears in canonical form in some paths.
+        if let Ok(canonical) = std::fs::canonicalize(home) {
+            redact(&mut report, &paths.host_display(&canonical));
+            redact(&mut report, &canonical.display().to_string());
+        }
     }
     if inv.json {
         return to_json(&report);

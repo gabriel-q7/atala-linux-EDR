@@ -42,6 +42,9 @@ pub struct SessionInfo {
     pub end_reason: Option<String>,
     pub sensor_version: String,
     pub peer_uid: u32,
+    /// The sensor's process id (health checks only; not shown).
+    #[serde(skip)]
+    pub peer_pid: i32,
     pub sources: Vec<String>,
     pub counters: SessionCounters,
     /// Last counters reported by the sensor.
@@ -286,6 +289,28 @@ impl Store {
         Ok(last.filter(|e| e.event.kind() == "process_exec"))
     }
 
+    /// Id of the first exec or exit of `pid` in `session` after event
+    /// `after`: where the program started by the exec `after` ends.
+    pub fn program_end(
+        &self,
+        session: i64,
+        pid: u32,
+        after: i64,
+    ) -> Result<Option<i64>, StorageError> {
+        if !self.has_events() {
+            return Ok(None);
+        }
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id FROM events WHERE session_id = ?1 AND pid = ?2 AND id > ?3 \
+                 AND kind IN ('process_exec', 'process_exit') ORDER BY id LIMIT 1",
+                params![session, i64::from(pid), after],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     /// Programs started by `pid` in `session` between events `after` and
     /// `until` (exclusive; `None`: no upper bound), at most 20.
     pub fn child_execs(
@@ -354,7 +379,8 @@ impl Store {
         }
         let mut stmt = self.conn.prepare(
             "SELECT id, started_at, ended_at, end_reason, sensor_version, peer_uid, sources, \
-                    events_received, events_stored, rejected, collector_drops, storage_drops, sensor_stats \
+                    events_received, events_stored, rejected, collector_drops, storage_drops, sensor_stats, \
+                    peer_pid \
              FROM sensor_sessions ORDER BY id DESC LIMIT ?1",
         )?;
         let rows = stmt.query_map(params![i64::from(limit)], |r| {
@@ -369,6 +395,7 @@ impl Store {
                 end_reason: r.get(3)?,
                 sensor_version: r.get(4)?,
                 peer_uid: r.get(5)?,
+                peer_pid: r.get(13)?,
                 sources: serde_json::from_str(&sources).unwrap_or_default(),
                 counters: SessionCounters {
                     events_received: to_u64(r.get(7)?),
@@ -448,6 +475,7 @@ pub(crate) mod tests {
                 _ => EventData::ProcessExec {
                     path: "/usr/bin/true".into(),
                     path_truncated: false,
+                    resolved_path: None,
                 },
             },
         }
@@ -525,6 +553,7 @@ pub(crate) mod tests {
         let exec = |p: &str| EventData::ProcessExec {
             path: p.into(),
             path_truncated: false,
+            resolved_path: None,
         };
         let connect = EventData::NetConnect {
             local_addr: "10.0.0.2".parse().unwrap(),
@@ -566,6 +595,8 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(kids, vec![2, 6]);
         assert_eq!(store.child_execs(session, 50, 1, Some(6)).unwrap().len(), 1);
+        assert_eq!(store.program_end(session, 60, 2).unwrap(), Some(4));
+        assert_eq!(store.program_end(session, 50, 1).unwrap(), None);
         let stored = store
             .query_stored_events(&EventFilter {
                 limit: 2,

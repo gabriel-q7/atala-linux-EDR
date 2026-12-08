@@ -20,11 +20,35 @@ pub struct Package {
     pub manager: String,
     pub name: String,
     pub version: String,
+    /// Architecture, kept only when the same name is installed for more
+    /// than one architecture (dpkg multi-arch, rpm multilib), where it
+    /// tells the records apart.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arch: Option<String>,
 }
 
 impl Record for Package {
     fn key(&self) -> String {
-        format!("pkg:{}:{}", self.manager, self.name)
+        match &self.arch {
+            Some(a) => format!("pkg:{}:{}:{a}", self.manager, self.name),
+            None => format!("pkg:{}:{}", self.manager, self.name),
+        }
+    }
+}
+
+/// Keep `arch` only on packages whose name is installed more than once, so
+/// keys stay unique and unchanged for everything else.
+fn qualify_duplicates(records: &mut [Package]) {
+    let mut count: std::collections::HashMap<(String, String), usize> = Default::default();
+    for p in records.iter() {
+        *count
+            .entry((p.manager.clone(), p.name.clone()))
+            .or_default() += 1;
+    }
+    for p in records.iter_mut() {
+        if count[&(p.manager.clone(), p.name.clone())] < 2 {
+            p.arch = None;
+        }
     }
 }
 
@@ -59,7 +83,7 @@ pub fn parse_pacman_desc(content: &str) -> Option<(String, String)> {
 }
 
 /// Parse dpkg's status file; only packages in state "installed" are returned.
-pub fn parse_dpkg_status(content: &str) -> Vec<(String, String)> {
+pub fn parse_dpkg_status(content: &str) -> Vec<(String, String, Option<String>)> {
     content
         .split("\n\n")
         .filter_map(|stanza| {
@@ -72,7 +96,11 @@ pub fn parse_dpkg_status(content: &str) -> Vec<(String, String)> {
             if status.split_whitespace().last() != Some("installed") {
                 return None;
             }
-            Some((field("Package:")?, field("Version:")?))
+            Some((
+                field("Package:")?,
+                field("Version:")?,
+                field("Architecture:"),
+            ))
         })
         .collect()
 }
@@ -92,6 +120,7 @@ fn collect_pacman(paths: &HostPaths, out: &mut Vec<Package>) -> Result<usize, St
                 manager: "pacman".into(),
                 name,
                 version,
+                arch: None,
             }),
             None => bad += 1,
         }
@@ -105,10 +134,11 @@ fn collect_dpkg(paths: &HostPaths, out: &mut Vec<Package>) -> Result<usize, Stri
     out.extend(
         parse_dpkg_status(&text)
             .into_iter()
-            .map(|(name, version)| Package {
+            .map(|(name, version, arch)| Package {
                 manager: "dpkg".into(),
                 name,
                 version,
+                arch,
             }),
     );
     Ok(0)
@@ -120,16 +150,24 @@ fn collect_rpm(paths: &HostPaths, out: &mut Vec<Package>) -> Result<usize, Strin
     }
     let text = platform::run_command(
         "rpm",
-        &["-qa", "--qf", "%{NAME}\\t%{VERSION}-%{RELEASE}\\n"],
+        &[
+            "-qa",
+            "--qf",
+            "%{NAME}\\t%{VERSION}-%{RELEASE}\\t%{ARCH}\\n",
+        ],
         Duration::from_secs(60),
     )
     .map_err(|e| format!("rpm: {e}"))?;
     out.extend(text.lines().filter_map(|l| {
-        let (name, version) = l.split_once('\t')?;
+        let mut f = l.split('\t');
+        let (name, version, arch) = (f.next()?, f.next()?, f.next());
         Some(Package {
             manager: "rpm".into(),
             name: name.to_owned(),
             version: version.to_owned(),
+            arch: arch
+                .filter(|a| !a.is_empty() && *a != "(none)")
+                .map(str::to_owned),
         })
     }));
     Ok(0)
@@ -156,7 +194,8 @@ pub fn collect(paths: &HostPaths) -> SourceReport<Package> {
             Err(e) => problems.push(e),
         }
     }
-    records.sort_by(|a, b| (&a.manager, &a.name).cmp(&(&b.manager, &b.name)));
+    qualify_duplicates(&mut records);
+    records.sort_by(|a, b| (&a.manager, &a.name, &a.arch).cmp(&(&b.manager, &b.name, &b.arch)));
     let coverage = match (problems.is_empty(), records.is_empty()) {
         (true, _) => Coverage::Complete,
         (false, true) => Coverage::Unavailable(problems.join("; ")),
@@ -194,7 +233,27 @@ mod tests {
                       Package: coreutils\nStatus: install ok installed\nVersion: 9.4-2\n";
         let parsed = parse_dpkg_status(status);
         assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[1], ("coreutils".into(), "9.4-2".into()));
+        assert_eq!(parsed[1], ("coreutils".into(), "9.4-2".into(), None));
+    }
+
+    #[test]
+    fn multi_arch_packages_get_distinct_keys() {
+        let status = "Package: libc6\nStatus: install ok installed\nVersion: 2.39\nArchitecture: amd64\n\n\
+                      Package: libc6\nStatus: install ok installed\nVersion: 2.39\nArchitecture: i386\n\n\
+                      Package: bash\nStatus: install ok installed\nVersion: 5.2\nArchitecture: amd64\n";
+        let tmp = TempDir::new("dpkg-multiarch");
+        tmp.write("/var/lib/dpkg/status", status);
+        std::fs::create_dir_all(tmp.path().join("var/lib/dpkg/info")).unwrap();
+        let report = collect(&HostPaths::fixture(tmp.path(), None));
+        let keys: Vec<String> = report.records.iter().map(|r| r.key()).collect();
+        assert_eq!(
+            keys,
+            [
+                "pkg:dpkg:bash",
+                "pkg:dpkg:libc6:amd64",
+                "pkg:dpkg:libc6:i386"
+            ]
+        );
     }
 
     #[test]

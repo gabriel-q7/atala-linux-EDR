@@ -166,16 +166,32 @@ impl std::fmt::Display for CommandError {
 /// Maximum stdout captured from a helper command.
 const MAX_COMMAND_OUTPUT: u64 = 16 * 1024 * 1024;
 
+/// Search path for helper commands: system directories only, so a program
+/// earlier in the user's `PATH` cannot stand in for `systemctl`.
+const COMMAND_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+/// Environment passed through to helper commands (`systemctl --user` needs
+/// the runtime directory and session bus); everything else is dropped.
+const COMMAND_ENV: &[&str] = &["HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"];
+
 /// Run a fixed, read-only helper command (e.g. `systemctl list-units`) with a
 /// timeout. Arguments are passed directly (no shell); no collected data is
-/// ever used to build a command line.
+/// ever used to build a command line. The program is looked up in
+/// [`COMMAND_PATH`] and runs with a minimal environment.
 pub fn run_command(
     program: &str,
     args: &[&str],
     timeout: Duration,
 ) -> Result<String, CommandError> {
-    let mut child = Command::new(program)
+    let mut cmd = Command::new(program);
+    cmd.env_clear();
+    for key in COMMAND_ENV {
+        if let Some(v) = std::env::var_os(key) {
+            cmd.env(key, v);
+        }
+    }
+    let mut child = cmd
         .args(args)
+        .env("PATH", COMMAND_PATH)
         .env("LC_ALL", "C")
         .env("SYSTEMD_COLORS", "0")
         .stdin(Stdio::null())

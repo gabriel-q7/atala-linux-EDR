@@ -6,20 +6,24 @@
 //!   passing.
 //! - Marshalling: little-endian, the types `y u i s o g as a{sv} v` only.
 //!
-//! Replies are read with a size cap and a timeout. Anything unexpected is an
+//! Replies are read with a size cap and a total deadline per call. Anything unexpected is an
 //! error; nothing here is retried.
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Largest reply accepted (header plus body).
 const MAX_MESSAGE: usize = 64 * 1024;
 /// Messages read while waiting for a reply (signals such as `NameAcquired`
 /// may arrive first).
 const MAX_MESSAGES: usize = 32;
-const IO_TIMEOUT: Duration = Duration::from_secs(3);
+/// Total time allowed for authentication plus `Hello`, and for each call
+/// (not per read: a peer that trickles bytes cannot extend it).
+const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+/// Longest error name or message kept from a reply, in characters.
+const MAX_ERROR_CHARS: usize = 200;
 
 const METHOD_CALL: u8 = 1;
 const METHOD_RETURN: u8 = 2;
@@ -330,6 +334,22 @@ pub fn parse_message(msg: &[u8]) -> Option<Reply> {
                     signature = v;
                 }
             }
+            // Fields this client does not use are skipped (the spec says
+            // unknown fields must be ignored); only basic types can be.
+            "y" => {
+                r.byte()?;
+            }
+            "n" | "q" => {
+                r.align(2)?;
+                r.pos = r.pos.checked_add(2).filter(|p| *p <= r.buf.len())?;
+            }
+            "b" | "i" | "h" => {
+                r.u32()?;
+            }
+            "x" | "t" | "d" => {
+                r.align(8)?;
+                r.pos = r.pos.checked_add(8).filter(|p| *p <= r.buf.len())?;
+            }
             _ => return None,
         }
     }
@@ -346,6 +366,21 @@ pub fn parse_message(msg: &[u8]) -> Option<Reply> {
 pub struct Connection {
     stream: UnixStream,
     serial: u32,
+    deadline: Instant,
+}
+
+/// Control characters become `?`, and the text is cut to
+/// [`MAX_ERROR_CHARS`]: it comes from another program on the bus.
+fn clip(s: &str) -> String {
+    let mut out: String = s
+        .chars()
+        .take(MAX_ERROR_CHARS)
+        .map(|c| if c.is_control() { '?' } else { c })
+        .collect();
+    if s.chars().count() > MAX_ERROR_CHARS {
+        out.push('…');
+    }
+    out
 }
 
 fn io(context: &str) -> impl Fn(std::io::Error) -> String + '_ {
@@ -367,10 +402,13 @@ impl Connection {
             }
         };
         stream
-            .set_read_timeout(Some(IO_TIMEOUT))
-            .and_then(|_| stream.set_write_timeout(Some(IO_TIMEOUT)))
+            .set_write_timeout(Some(CALL_TIMEOUT))
             .map_err(io("session bus"))?;
-        let mut c = Connection { stream, serial: 0 };
+        let mut c = Connection {
+            stream,
+            serial: 0,
+            deadline: Instant::now() + CALL_TIMEOUT,
+        };
         let hex: String = uid
             .to_string()
             .bytes()
@@ -409,19 +447,44 @@ impl Connection {
             if line.len() > 512 {
                 return Err("session bus sent an overlong authentication line".into());
             }
-            self.stream
-                .read_exact(&mut b)
-                .map_err(io("session bus authentication"))?;
+            self.read_full(&mut b, "session bus authentication")?;
             line.push(b[0]);
         }
         Ok(String::from_utf8_lossy(&line).trim_end().to_owned())
     }
 
+    /// Fill `buf` before the deadline of the current operation.
+    fn read_full(&mut self, buf: &mut [u8], context: &str) -> Result<(), String> {
+        let mut done = 0;
+        while done < buf.len() {
+            let left = self.deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(format!(
+                    "{context}: no answer within {} s",
+                    CALL_TIMEOUT.as_secs()
+                ));
+            }
+            self.stream
+                .set_read_timeout(Some(left))
+                .map_err(io(context))?;
+            match self.stream.read(&mut buf[done..]) {
+                Ok(0) => return Err(format!("{context}: the session bus closed the connection")),
+                Ok(n) => done += n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) => {}
+                Err(e) => return Err(format!("{context}: {e}")),
+            }
+        }
+        Ok(())
+    }
+
     fn read_message(&mut self) -> Result<Vec<u8>, String> {
         let mut head = [0u8; 16];
-        self.stream
-            .read_exact(&mut head)
-            .map_err(io("reading from the session bus"))?;
+        self.read_full(&mut head, "reading from the session bus")?;
         let big = head[0] == b'B';
         let word = |b: &[u8]| {
             let b: [u8; 4] = b.try_into().unwrap_or_default();
@@ -441,9 +504,7 @@ impl Connection {
         }
         let mut msg = head.to_vec();
         msg.resize(total, 0);
-        self.stream
-            .read_exact(&mut msg[16..])
-            .map_err(io("reading from the session bus"))?;
+        self.read_full(&mut msg[16..], "reading from the session bus")?;
         Ok(msg)
     }
 
@@ -451,6 +512,10 @@ impl Connection {
     pub fn call(&mut self, call: &Call<'_>, body: &[u8]) -> Result<(), String> {
         self.serial += 1;
         let serial = self.serial;
+        // `Hello` shares the deadline set for authentication in `open`.
+        if serial > 1 {
+            self.deadline = Instant::now() + CALL_TIMEOUT;
+        }
         self.stream
             .write_all(&message(call, serial, body))
             .map_err(io("writing to the session bus"))?;
@@ -465,10 +530,10 @@ impl Connection {
                 ERROR => Err(format!(
                     "{} failed: {}{}",
                     call.member,
-                    reply.error_name.as_deref().unwrap_or("error"),
+                    clip(reply.error_name.as_deref().unwrap_or("error")),
                     reply
                         .error_message
-                        .map(|m| format!(" ({m})"))
+                        .map(|m| format!(" ({})", clip(&m)))
                         .unwrap_or_default()
                 )),
                 _ => Err("unexpected reply from the session bus".into()),
@@ -578,6 +643,35 @@ mod tests {
         w.buf
     }
 
+    /// A peer that sends one byte at a time, slower than the deadline
+    /// allows in total, is cut off.
+    #[test]
+    fn trickling_peer_hits_the_total_deadline() {
+        use std::os::unix::net::UnixListener;
+        let tmp = crate::testutil::TempDir::new("slow-bus");
+        let sock = tmp.path().join("bus");
+        let listener = UnixListener::bind(&sock).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let start = Instant::now();
+            // "OK ..." never completes: one byte every 400 ms.
+            while start.elapsed() < CALL_TIMEOUT + Duration::from_secs(2) {
+                if s.write_all(b"O").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(400));
+            }
+        });
+        let start = Instant::now();
+        let err = match Connection::open(&BusAddress::Path(sock), 1000) {
+            Ok(_) => panic!("authentication cannot succeed"),
+            Err(e) => e,
+        };
+        assert!(err.contains("no answer within"), "{err}");
+        assert!(start.elapsed() < CALL_TIMEOUT + Duration::from_secs(1));
+        server.join().unwrap();
+    }
+
     #[test]
     fn parses_replies_and_rejects_garbage() {
         let ok = parse_message(&reply(METHOD_RETURN, 3, None)).unwrap();
@@ -661,6 +755,8 @@ mod tests {
             .unwrap_err();
         assert_eq!(err, "Notify failed: org.example.Denied (nope)");
         let msgs = server.join().unwrap();
+        assert_eq!(clip("a\u{1b}[2Jb"), "a?[2Jb");
+        assert_eq!(clip(&"x".repeat(300)).chars().count(), MAX_ERROR_CHARS + 1);
         assert!(msgs[0].windows(5).any(|w| w == b"Hello"));
         assert!(msgs[1].windows(6).any(|w| w == b"Notify"));
         assert!(

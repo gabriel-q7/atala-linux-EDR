@@ -5,7 +5,7 @@
 | Level | Purpose | Where it runs | Status |
 |---|---|---|---|
 | Unit | Logic in isolation (CLI parsing, schema, framing, decoding, normalization, collector with real Unix sockets, storage, rule loading, glob matching, scoring, correlation, detection runs on a real database, D-Bus marshalling and a fake bus, rule overrides, event context, diagnostics redaction) | Host, `cargo test` | [Implemented] |
-| Rule fixtures | Every rule ships synthetic facts that must and must not match; run by `cargo test` and `atala rules test` | Host | [Implemented] Phase 4 (28 rules, 72 fixtures) |
+| Rule fixtures | Every rule ships synthetic facts that must and must not match; run by `cargo test` and `atala rules test` | Host | [Implemented] Phase 4 (29 rules, 82 fixtures) |
 | Automation | Behaviour of Bash automation (exit codes, JSON shape, privacy, manifests) | Host, unprivileged, temp dirs | [Implemented] |
 | Integration | Components together; anything touching the kernel (eBPF load/attach, IPC with real peers) | **KVM/QEMU VM** (`make test-sensor-vm`) | [Implemented] Phase 2: probe and run mode passed on kernel 6.12 |
 | Integration (no kernel) | Persistence reconcile and integrity end-to-end: real `atala` binary, isolated `XDG_*` state, throwaway `HOME` and executables directory, read-only reads of the host | Host, unprivileged (`tests/integration/test-automation.sh`) | [Implemented] Phase 3; Phase 4 adds `atala detect`/`alerts` on persistence changes with an allowlisted file; Phase 5 adds `events show` on synthetic sensor events, `rules disable/enable`, alert filters, redacted `diagnostics`, and `notifications` with no session bus; persistence atomics in a VM [Planned] (ADR 0007) |

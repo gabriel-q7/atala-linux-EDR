@@ -45,7 +45,18 @@ pub struct Process {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EventData {
     /// A successful `execve`. Arguments and environment are never captured.
-    ProcessExec { path: String, path_truncated: bool },
+    ProcessExec {
+        /// The path as passed to `execve`: may be relative (`./x`) or a
+        /// descriptor (`/dev/fd/3`).
+        path: String,
+        path_truncated: bool,
+        /// Absolute path filled in by the collector when `path` is not one:
+        /// relative paths joined to the process's working directory,
+        /// descriptor paths read from `/proc/<pid>/exe`. Absent when not
+        /// needed or not resolvable (process gone, another user's).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resolved_path: Option<String>,
+    },
     /// A thread-group leader exited. The exit code is not available in
     /// Phase 2 (needs kernel structure offsets).
     ProcessExit {},
@@ -69,6 +80,32 @@ impl EventData {
             Self::NetListen { .. } => "net_listen",
         }
     }
+}
+
+/// Whether an exec path needs resolving to name the program: relative
+/// paths, and descriptor or `/proc` paths (`fexecve`, `/proc/self/fd/3`).
+pub fn exec_path_needs_resolving(path: &str) -> bool {
+    !path.starts_with('/') || path.starts_with("/dev/fd/") || path.starts_with("/proc/")
+}
+
+/// Lexically normalize an absolute path: collapse `//`, drop `.`, resolve
+/// `..` (never above `/`). Symbolic links are not followed. A relative path
+/// is returned unchanged.
+pub fn normalize_path(path: &str) -> String {
+    if !path.starts_with('/') {
+        return path.to_owned();
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for c in path.split('/') {
+        match c {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            c => parts.push(c),
+        }
+    }
+    format!("/{}", parts.join("/"))
 }
 
 /// Event kinds accepted by filters (`atala events --kind`).
@@ -105,15 +142,19 @@ impl Event {
         if p.comm.contains('\0') {
             return Err("comm contains NUL".into());
         }
-        if let EventData::ProcessExec { path, .. } = &self.data {
-            if path.len() > MAX_PATH_BYTES {
-                return Err(format!(
-                    "path is {} bytes (max {MAX_PATH_BYTES})",
-                    path.len()
-                ));
-            }
-            if path.contains('\0') {
-                return Err("path contains NUL".into());
+        if let EventData::ProcessExec {
+            path,
+            resolved_path,
+            ..
+        } = &self.data
+        {
+            for p in std::iter::once(path).chain(resolved_path) {
+                if p.len() > MAX_PATH_BYTES {
+                    return Err(format!("path is {} bytes (max {MAX_PATH_BYTES})", p.len()));
+                }
+                if p.contains('\0') {
+                    return Err("path contains NUL".into());
+                }
             }
         }
         Ok(())
@@ -125,8 +166,11 @@ impl Event {
             EventData::ProcessExec {
                 path,
                 path_truncated,
+                resolved_path,
             } => {
-                if *path_truncated {
+                if let Some(r) = resolved_path {
+                    format!("{path} ({r})")
+                } else if *path_truncated {
                     format!("{path}…")
                 } else {
                     path.clone()
@@ -162,6 +206,20 @@ fn sock(addr: IpAddr, port: u16) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn exec_paths_are_normalized_lexically() {
+        assert_eq!(normalize_path("/tmp/../tmp//x"), "/tmp/x");
+        assert_eq!(normalize_path("/./a/./b/"), "/a/b");
+        assert_eq!(normalize_path("/../../etc/x"), "/etc/x");
+        assert_eq!(normalize_path("/"), "/");
+        assert_eq!(normalize_path("./x"), "./x", "relative paths are kept");
+        assert!(exec_path_needs_resolving("./x"));
+        assert!(exec_path_needs_resolving("x"));
+        assert!(exec_path_needs_resolving("/dev/fd/3"));
+        assert!(exec_path_needs_resolving("/proc/self/fd/3"));
+        assert!(!exec_path_needs_resolving("/usr/bin/true"));
+    }
+
     pub(crate) fn exec_event() -> Event {
         Event {
             seq: 1,
@@ -179,6 +237,7 @@ mod tests {
             data: EventData::ProcessExec {
                 path: "/usr/bin/true".into(),
                 path_truncated: false,
+                resolved_path: None,
             },
         }
     }
@@ -202,6 +261,7 @@ mod tests {
         e.data = EventData::ProcessExec {
             path: "a".repeat(MAX_PATH_BYTES + 1),
             path_truncated: false,
+            resolved_path: None,
         };
         assert!(e.validate().is_err());
         let mut e = exec_event();

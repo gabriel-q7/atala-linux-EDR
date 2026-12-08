@@ -117,13 +117,17 @@ What `atala diagnostics` contains:
     `$XDG_RUNTIME_DIR/bus`. A socket path must be owned by the effective
     user.
   - The client authenticates with `EXTERNAL`, sends `Hello` and `Notify`,
-    and reads replies with a 3 s timeout and a 64 KiB cap.
+    and reads replies within a 5 s deadline per call (in total, not per
+    read) and a 64 KiB cap. Error text from the bus is clipped to 200
+    characters with control characters replaced.
   - A failure is reported in the run's output and its JSON (`notifications`)
     and never fails detection.
   - `atala notifications` shows the settings and the bus.
     `atala notifications test` sends one test notification, whatever the
     setting.
 - **Storage.** Schema v5 adds `rule_overrides`. v1–v4 databases are migrated.
+  Schema v6 (review fix) rebuilds `events`, `changes` and `alerts` with
+  `AUTOINCREMENT` so ids are never reused.
 
 ## Consequences
 

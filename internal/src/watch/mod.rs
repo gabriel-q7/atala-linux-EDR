@@ -424,6 +424,37 @@ pub fn reconcile(
             }
         }
     }
+    // Targets of the previous scan that are no longer scanned (removed from
+    // `sensitive_paths`, or now the same location as another target): say
+    // so instead of dropping their history silently. Their entries are not
+    // kept, because nothing would update them.
+    let current: std::collections::HashSet<String> =
+        targets.iter().map(TargetReport::key).collect();
+    let mut gone: Vec<&String> = prev_targets
+        .iter()
+        .filter(|(k, was_observable)| **was_observable && !current.contains(*k))
+        .map(|(k, _)| k)
+        .collect();
+    gone.sort();
+    for key in gone {
+        let Some((category, path)) = key
+            .split_once(':')
+            .and_then(|(c, p)| Some((Category::parse(c)?, p)))
+        else {
+            continue;
+        };
+        out.changes.push(Change {
+            category,
+            path: path.to_owned(),
+            kind: ChangeKind::CoverageLost,
+            fields: Vec::new(),
+            reason: Some(
+                "location no longer scanned (configuration changed, or it is now the same \
+                 location as another target)"
+                    .into(),
+            ),
+        });
+    }
     out.changes
         .sort_by(|a, b| (a.category, &a.path).cmp(&(b.category, &b.path)));
     out.state
@@ -648,6 +679,30 @@ mod tests {
             !serde_json::to_string(&r.changes)
                 .unwrap()
                 .contains("someone")
+        );
+    }
+
+    #[test]
+    fn targets_no_longer_scanned_are_reported() {
+        let prev: HashMap<String, bool> = [
+            (target_key(Category::SensitiveConfig, "/etc/x.conf"), true),
+            (
+                target_key(Category::SensitiveConfig, "/etc/unreadable"),
+                false,
+            ),
+        ]
+        .into_iter()
+        .collect();
+        let r = reconcile(&prev, Vec::new(), &[], Vec::new());
+        assert_eq!(r.changes.len(), 1, "{:?}", r.changes);
+        assert_eq!(r.changes[0].kind, ChangeKind::CoverageLost);
+        assert_eq!(r.changes[0].path, "/etc/x.conf");
+        assert!(
+            r.changes[0]
+                .reason
+                .as_deref()
+                .unwrap()
+                .contains("no longer scanned")
         );
     }
 

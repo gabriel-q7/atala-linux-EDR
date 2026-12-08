@@ -9,7 +9,7 @@
 //! - Writing stops with [`StorageError::Full`] when the size cap is reached.
 
 use std::fs::{DirBuilder, OpenOptions};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ use serde::Serialize;
 use crate::inventory::Inventory;
 
 pub const DB_FILE: &str = "atala.db";
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE snapshots (
@@ -190,6 +190,77 @@ CREATE TABLE rule_overrides (
 );
 ";
 
+/// Ids of `events`, `changes` and `alerts` are never reused (AUTOINCREMENT).
+/// Without it SQLite restarts at 1 once retention empties a table, and the
+/// detection cursor (the highest evaluated id) would skip every new record.
+/// A cursor already ahead of the newest id (ids were reused before this
+/// migration) is reset, so the records that are there get evaluated.
+pub(crate) const SCHEMA_V6: &str = "
+CREATE TABLE events_v6 (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES sensor_sessions(id) ON DELETE CASCADE,
+    seq        INTEGER NOT NULL,
+    time_ns    INTEGER NOT NULL,
+    kind       TEXT    NOT NULL,
+    pid        INTEGER NOT NULL,
+    data       TEXT    NOT NULL
+);
+INSERT INTO events_v6 SELECT id, session_id, seq, time_ns, kind, pid, data FROM events;
+DROP TABLE events;
+ALTER TABLE events_v6 RENAME TO events;
+CREATE INDEX events_by_time ON events(time_ns);
+CREATE INDEX events_by_kind_time ON events(kind, time_ns);
+CREATE INDEX events_by_session ON events(session_id);
+
+CREATE TABLE changes_v6 (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    scan_id     INTEGER NOT NULL REFERENCES watch_scans(id) ON DELETE CASCADE,
+    detected_at INTEGER NOT NULL,
+    category    TEXT    NOT NULL,
+    path        TEXT    NOT NULL,
+    kind        TEXT    NOT NULL,
+    data        TEXT    NOT NULL
+);
+INSERT INTO changes_v6 SELECT id, scan_id, detected_at, category, path, kind, data FROM changes;
+DROP TABLE changes;
+ALTER TABLE changes_v6 RENAME TO changes;
+CREATE INDEX changes_by_time ON changes(detected_at);
+CREATE INDEX changes_by_category ON changes(category, detected_at);
+
+CREATE TABLE alerts_v6 (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    rule_id    TEXT    NOT NULL,
+    subject    TEXT    NOT NULL,
+    first_seen INTEGER NOT NULL,
+    last_seen  INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    count      INTEGER NOT NULL,
+    score      INTEGER NOT NULL,
+    severity   TEXT    NOT NULL,
+    title      TEXT    NOT NULL,
+    data       TEXT    NOT NULL
+);
+INSERT INTO alerts_v6 SELECT id, rule_id, subject, first_seen, last_seen, created_at, updated_at,
+    count, score, severity, title, data FROM alerts;
+DROP TABLE alerts;
+ALTER TABLE alerts_v6 RENAME TO alerts;
+CREATE INDEX alerts_by_rule_subject ON alerts(rule_id, subject, last_seen);
+CREATE INDEX alerts_by_last_seen ON alerts(last_seen);
+
+UPDATE detection_state SET value = 0
+    WHERE key = 'event' AND value > (SELECT coalesce(max(id), 0) FROM events);
+UPDATE detection_state SET value = 0
+    WHERE key = 'change' AND value > (SELECT coalesce(max(id), 0) FROM changes);
+DELETE FROM sqlite_sequence WHERE name IN ('events', 'changes', 'alerts');
+INSERT INTO sqlite_sequence (name, seq) VALUES
+    ('events', max((SELECT coalesce(max(id), 0) FROM events),
+                   (SELECT coalesce(max(value), 0) FROM detection_state WHERE key = 'event'))),
+    ('changes', max((SELECT coalesce(max(id), 0) FROM changes),
+                    (SELECT coalesce(max(value), 0) FROM detection_state WHERE key = 'change'))),
+    ('alerts', (SELECT coalesce(max(id), 0) FROM alerts));
+";
+
 #[derive(Debug)]
 pub enum StorageError {
     Io {
@@ -277,10 +348,17 @@ impl Store {
             .mode(0o700)
             .create(state_dir)
             .map_err(io_err(state_dir))?;
-        let dir_mode = std::fs::metadata(state_dir)
-            .map_err(io_err(state_dir))?
-            .permissions()
-            .mode();
+        let dir_meta = std::fs::metadata(state_dir).map_err(io_err(state_dir))?;
+        let euid = rustix::process::geteuid().as_raw();
+        if dir_meta.uid() != euid {
+            return Err(StorageError::Insecure(format!(
+                "state directory {} is owned by uid {}, not by this user (uid {euid}); refusing \
+                 to use it",
+                state_dir.display(),
+                dir_meta.uid()
+            )));
+        }
+        let dir_mode = dir_meta.permissions().mode();
         if dir_mode & 0o077 != 0 {
             return Err(StorageError::Insecure(format!(
                 "state directory {} is accessible by other users (mode {:o}); refusing to store \
@@ -292,20 +370,38 @@ impl Store {
         }
 
         let path = Self::db_path(state_dir);
-        if !path.exists() {
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .mode(0o600)
-                .open(&path)
-                .map_err(io_err(&path))?;
+        // Created exclusively, or opened without following a symbolic link,
+        // so the checks and the chmod below apply to Atala's own file and
+        // never to a link target.
+        let file = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .mode(0o600)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+            .open(&path)
+            .map_err(|error| {
+                if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+                    StorageError::Insecure(format!(
+                        "{} is a symbolic link; refusing to open it",
+                        path.display()
+                    ))
+                } else {
+                    io_err(&path)(error)
+                }
+            })?;
+        let meta = file.metadata().map_err(io_err(&path))?;
+        if !meta.is_file() || meta.uid() != euid {
+            return Err(StorageError::Insecure(format!(
+                "{} is not a regular file owned by this user; refusing to open it",
+                path.display()
+            )));
         }
-        let meta = std::fs::metadata(&path).map_err(io_err(&path))?;
         if meta.permissions().mode() & 0o077 != 0 {
             // Atala's own file: tighten instead of failing.
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+            file.set_permissions(std::fs::Permissions::from_mode(0o600))
                 .map_err(io_err(&path))?;
         }
+        drop(file);
 
         let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         conn.busy_timeout(Duration::from_secs(5))?;
@@ -364,45 +460,42 @@ impl Store {
     }
 
     fn migrate(&self) -> Result<(), StorageError> {
-        match self.user_version()? {
-            0 => {
-                // auto_vacuum must be set before the first table is created.
-                self.conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")?;
-                self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;"
-                ))?;
-                Ok(())
+        if self.user_version()? == 0 {
+            // auto_vacuum must be set before the first table is created.
+            self.conn.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;")?;
+        }
+        // IMMEDIATE takes the write lock before the version is read, so two
+        // processes opening an old database at once migrate it only once.
+        self.conn.execute_batch("BEGIN IMMEDIATE;")?;
+        let result = self.migrate_locked();
+        match result {
+            Ok(()) => self.conn.execute_batch("COMMIT;")?,
+            Err(_) => {
+                let _ = self.conn.execute_batch("ROLLBACK;");
             }
-            1 => {
-                self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5} PRAGMA user_version=5; COMMIT;"
-                ))?;
-                Ok(())
-            }
-            2 => {
-                self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5} PRAGMA user_version=5; COMMIT;"
-                ))?;
-                Ok(())
-            }
-            3 => {
-                self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V4} {SCHEMA_V5} PRAGMA user_version=5; COMMIT;"
-                ))?;
-                Ok(())
-            }
-            4 => {
-                self.conn.execute_batch(&format!(
-                    "BEGIN; {SCHEMA_V5} PRAGMA user_version=5; COMMIT;"
-                ))?;
-                Ok(())
-            }
-            SCHEMA_VERSION => Ok(()),
-            v => Err(StorageError::Schema(format!(
+        }
+        result
+    }
+
+    fn migrate_locked(&self) -> Result<(), StorageError> {
+        const STEPS: [&str; SCHEMA_VERSION as usize] = [
+            SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
+        ];
+        let v = self.user_version()?;
+        if !(0..=SCHEMA_VERSION).contains(&v) {
+            return Err(StorageError::Schema(format!(
                 "database schema version {v} is newer than this version of atala supports \
                  ({SCHEMA_VERSION})"
-            ))),
+            )));
         }
+        for step in &STEPS[v as usize..] {
+            self.conn.execute_batch(step)?;
+        }
+        if v < SCHEMA_VERSION {
+            self.conn
+                .execute_batch(&format!("PRAGMA user_version={SCHEMA_VERSION};"))?;
+        }
+        Ok(())
     }
 
     /// Schema version of the open database (older for a read-only open of
@@ -669,6 +762,21 @@ mod tests {
     }
 
     #[test]
+    fn refuses_a_symlinked_database_without_touching_its_target() {
+        let tmp = TempDir::new("store-symlink");
+        let dir = tmp.path().join("s");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let target = tmp.write("/victim", "data");
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
+        std::os::unix::fs::symlink(&target, Store::db_path(&dir)).unwrap();
+        assert!(matches!(Store::open(&dir), Err(StorageError::Insecure(_))));
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o644, "the link target is not chmodded");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "data");
+    }
+
+    #[test]
     fn size_cap_stops_writes() {
         let tmp = TempDir::new("store-full");
         let inv = fixture_inventory(&tmp);
@@ -755,7 +863,7 @@ mod tests {
         );
         drop(ro);
         let mut store = Store::open(&dir).unwrap();
-        assert_eq!(store.schema_version(), 5);
+        assert_eq!(store.schema_version(), SCHEMA_VERSION);
         store
             .disable_rule("process.exec-from-temp", "test", 1)
             .unwrap();
@@ -766,6 +874,54 @@ mod tests {
                 .unwrap()
                 .contains(&("rule_overrides", 1))
         );
+    }
+
+    /// A v5 database whose ids were already reused below the detection
+    /// cursor gets its cursor reset, and later ids stay above it.
+    #[test]
+    fn version_5_database_with_reused_ids_is_repaired() {
+        let tmp = TempDir::new("store-migrate5");
+        let dir = tmp.path().join("s");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let conn = Connection::open(Store::db_path(&dir)).unwrap();
+        conn.execute_batch(&format!(
+            "{SCHEMA_V1} {SCHEMA_V2} {SCHEMA_V3} {SCHEMA_V4} {SCHEMA_V5} PRAGMA user_version = 5;
+             INSERT INTO sensor_sessions (id, started_at, sensor_version, peer_uid, peer_pid,
+                 sources, capabilities) VALUES (1, 1, 't', 0, 1, '[]', '{{}}');
+             INSERT INTO events (id, session_id, seq, time_ns, kind, pid, data)
+                 VALUES (1, 1, 1, 1, 'process_exit', 1, '{{}}');
+             INSERT INTO detection_state (key, value) VALUES ('event', 500), ('change', 0);"
+        ))
+        .unwrap();
+        drop(conn);
+        std::fs::set_permissions(Store::db_path(&dir), std::fs::Permissions::from_mode(0o600))
+            .unwrap();
+        let store = Store::open(&dir).unwrap();
+        assert_eq!(store.schema_version(), 6);
+        assert_eq!(store.detection_cursor().unwrap().event, 0, "cursor reset");
+        store
+            .conn
+            .execute(
+                "INSERT INTO events (session_id, seq, time_ns, kind, pid, data) \
+                 VALUES (1, 2, 2, 'process_exit', 1, '{}')",
+                [],
+            )
+            .unwrap();
+        store.conn.execute("DELETE FROM events", []).unwrap();
+        store
+            .conn
+            .execute(
+                "INSERT INTO events (session_id, seq, time_ns, kind, pid, data) \
+                 VALUES (1, 3, 3, 'process_exit', 1, '{}')",
+                [],
+            )
+            .unwrap();
+        let id: i64 = store
+            .conn
+            .query_row("SELECT max(id) FROM events", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(id, 3, "ids continue after the table was emptied");
     }
 
     #[test]
