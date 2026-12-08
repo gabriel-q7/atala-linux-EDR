@@ -1,0 +1,47 @@
+name = "containers"
+description = """
+Rootless containers with Podman: conmon and the OCI runtime from /usr, the
+runtime re-executing itself from a memfd (runc's protection against
+CVE-2019-5736), storage under ~/.local/share/containers, and a container
+process connecting out."""
+
+[[known_alert]]
+rule = "process.exec-from-memory"
+subject = "/memfd:runc_cloned:/proc/self/exe (deleted)"
+reason = "runc re-executes a sealed copy of itself from a memfd; listed in the rule's false positives."
+
+[[fact]]
+source = "event"
+time = 0
+fields = { kind = "process_exec", session = "1", pid = "6000", ppid = "1301", uid = "1000", comm = "podman", path = "/usr/bin/podman", name = "podman", dir = "/usr/bin", parent_name = "bash", integrity = "verified", package = "podman" }
+
+[[fact]]
+source = "event"
+time = 1
+fields = { kind = "process_exec", session = "1", pid = "6010", ppid = "6000", uid = "1000", comm = "conmon", path = "/usr/bin/conmon", name = "conmon", dir = "/usr/bin", parent_name = "podman", integrity = "verified", package = "conmon" }
+
+[[fact]]
+source = "event"
+time = 1
+fields = { kind = "process_exec", session = "1", pid = "6020", ppid = "6010", uid = "1000", comm = "runc", path = "/usr/bin/runc", name = "runc", dir = "/usr/bin", parent_name = "conmon", integrity = "verified", package = "runc" }
+
+[[fact]]
+source = "event"
+time = 1
+fields = { kind = "process_exec", session = "1", pid = "6020", ppid = "6010", uid = "1000", comm = "runc", path = "/memfd:runc_cloned:/proc/self/exe (deleted)", path_raw = "/proc/self/fd/7", name = "runc_cloned:", dir = "/memfd:runc_cloned:/proc/self", parent_name = "conmon" }
+
+# Inside the container: paths are the container's view.
+[[fact]]
+source = "event"
+time = 2
+fields = { kind = "process_exec", session = "1", pid = "6030", ppid = "6020", uid = "1000", comm = "postgres", path = "/usr/lib/postgresql/16/bin/postgres", name = "postgres", dir = "/usr/lib/postgresql/16/bin", parent_name = "runc" }
+
+[[fact]]
+source = "event"
+time = 3
+fields = { kind = "process_exec", session = "1", pid = "6040", ppid = "6000", uid = "1000", comm = "fuse-overlayfs", path = "/home/u/.local/share/containers/storage/overlay/fuse-overlayfs", name = "fuse-overlayfs", dir = "/home/u/.local/share/containers/storage/overlay" }
+
+[[fact]]
+source = "event"
+time = 10
+fields = { kind = "net_connect", session = "1", pid = "6050", uid = "1000", comm = "curl", path = "/usr/bin/curl", name = "curl", dir = "/usr/bin", remote_addr = "151.101.0.1", remote_port = "443", remote_scope = "public", local_scope = "private" }

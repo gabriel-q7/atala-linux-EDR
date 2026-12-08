@@ -88,6 +88,8 @@ target (recent LTS kernel, BTF, BPF LSM available). Installing `bpftool` and
 - [Implemented] `make test-sensor-vm` boots a kernel (default: the host's)
   in a KVM guest with a minimal initramfs and runs the sensor as root inside
   it. Probe and run mode passed on 6.12.117 (2026-12-06).
+- [Implemented] `--mode storm` (Phase 6) adds an idle run and an exec
+  flood with default and minimal buffers; passed on 6.12.117 (2026-12-07).
 - [Planned] Repeat with guest kernels 5.15 and 6.1 and other distributions;
   record results in the matrices.
 - Each compatibility run produces an evidence directory (host discovery

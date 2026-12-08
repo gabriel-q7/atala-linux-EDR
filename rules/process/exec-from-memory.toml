@@ -19,7 +19,8 @@ attack = ["T1620", "T1027.011"]
 source = "event"
 all = [ { field = "kind", in = ["process_exec"] } ]
 any = [
-  { field = "path", glob = ["/memfd:*"] },
+  # `**`: a memfd name may contain '/', and `*` stops at one (Phase 6).
+  { field = "path", glob = ["/memfd:**"] },
   { field = "path", glob = ["/dev/fd/*", "/proc/*/fd/*"] },
 ]
 
@@ -30,6 +31,11 @@ base = 55
 name = "memfd payload"
 expect = true
 fields = { kind = "process_exec", path = "/memfd:x (deleted)", path_raw = "/dev/fd/3" }
+
+[[test]]
+name = "memfd whose name contains a slash"
+expect = true
+fields = { kind = "process_exec", path = "/memfd:runc_cloned:/proc/self/exe (deleted)", path_raw = "/proc/self/fd/7" }
 
 [[test]]
 name = "descriptor path that could not be resolved"

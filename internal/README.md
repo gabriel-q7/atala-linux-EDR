@@ -13,12 +13,12 @@ the code is Rust; `unsafe` is forbidden.
 | [`inventory`](src/inventory/mod.rs) | Sources with explicit coverage: [`processes`](src/inventory/processes.rs), [`accounts`](src/inventory/accounts.rs) (users, groups), [`services`](src/inventory/services.rs), [`packages`](src/inventory/packages.rs), [`network`](src/inventory/network.rs) (sockets), [`files`](src/inventory/files.rs) |
 | [`storage`](src/storage.rs) | SQLite schema v4 (migrates v1 to v3), private permissions, snapshots, baseline, retention, size cap (ADR 0004) |
 | [`event_store`](src/event_store.rs) | Sensor sessions with drop counters, events, queries, event retention |
-| [`collector`](src/collector.rs) | Unprivileged receiver for `atala-sensor`: private socket, `SO_PEERCRED`, frame limits, bounded queue, batched writes (ADR 0006) |
+| [`collector`](src/collector.rs) | Unprivileged receiver for `atala-sensor`: private socket, `SO_PEERCRED`, frame limits, bounded queue, batched writes (ADR 0006); hostile-input tests in [`collector_security_tests.rs`](src/collector_security_tests.rs) (ADR 0011) |
 | [`hashing`](src/hashing.rs) | Bounded SHA-256/MD5 file digests shared by inventory, watch and integrity |
 | [`watch`](src/watch/mod.rs) | Persistence catalogue ([`targets`](src/watch/targets.rs)), scanning ([`scan`](src/watch/scan.rs)), SSH key fingerprints ([`sshkeys`](src/watch/sshkeys.rs)), reconciliation with coverage-aware change detection (ADR 0008) |
 | [`integrity`](src/integrity/mod.rs) | Executables vs. package records ([`pkgdb`](src/integrity/pkgdb.rs): pacman `mtree`, dpkg `md5sums`), verdicts, digest cache |
 | [`watch_store`](src/watch_store.rs) | Scans, latest state, change log, digest cache, change retention, package activity per scan |
-| [`detect`](src/detect/mod.rs) | Detection engine (ADR 0009): [`rule`](src/detect/rule.rs) format and validation, [`glob`](src/detect/glob.rs) matching, [`facts`](src/detect/facts.rs) from events, changes and baseline differences, [`builtin`](src/detect/builtin.rs) rules embedded from `rules/`, scoring and correlation, [`run`](src/detect/run.rs) orchestration |
+| [`detect`](src/detect/mod.rs) | Detection engine (ADR 0009): [`rule`](src/detect/rule.rs) format and validation, [`glob`](src/detect/glob.rs) matching, [`facts`](src/detect/facts.rs) from events, changes and baseline differences, [`builtin`](src/detect/builtin.rs) rules embedded from `rules/`, scoring and correlation, [`run`](src/detect/run.rs) orchestration, [`scenario`](src/detect/scenario.rs) benign-scenario evaluation (ADR 0011) |
 | [`detect_store`](src/detect_store.rs) | Cursors, detection runs, signals for correlation, alerts with deduplication, alert and signal retention |
 | [`health`](src/health.rs) | Capability checks for `atala health`, including sensor support and sessions |
 | [`time`](src/time.rs) | RFC 3339 UTC formatting without a date crate |

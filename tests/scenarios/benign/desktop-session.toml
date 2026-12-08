@@ -1,0 +1,93 @@
+name = "desktop-session"
+description = """
+Graphical login and ordinary use: a terminal with a shell, a browser that
+loads pages and starts its content processes, a PDF viewer that opens a
+link through xdg-open, and a Flatpak and an AppImage application."""
+
+# Login: the user manager and a terminal with a shell.
+[[fact]]
+source = "event"
+time = 0
+fields = { kind = "process_exec", session = "1", pid = "1200", ppid = "1", uid = "1000", comm = "systemd", path = "/usr/lib/systemd/systemd", name = "systemd", dir = "/usr/lib/systemd", integrity = "verified", package = "systemd" }
+
+[[fact]]
+source = "event"
+time = 5
+fields = { kind = "process_exec", session = "1", pid = "1300", ppid = "1200", uid = "1000", comm = "konsole", path = "/usr/bin/konsole", name = "konsole", dir = "/usr/bin", parent_path = "/usr/lib/systemd/systemd", parent_name = "systemd", integrity = "verified", package = "konsole" }
+
+[[fact]]
+source = "event"
+time = 6
+fields = { kind = "process_exec", session = "1", pid = "1301", ppid = "1300", uid = "1000", comm = "bash", path = "/usr/bin/bash", name = "bash", dir = "/usr/bin", parent_path = "/usr/bin/konsole", parent_name = "konsole", integrity = "verified", package = "bash" }
+
+[[fact]]
+source = "event"
+time = 10
+fields = { kind = "process_exec", session = "1", pid = "1302", ppid = "1301", uid = "1000", comm = "git", path = "/usr/bin/git", name = "git", dir = "/usr/bin", parent_path = "/usr/bin/bash", parent_name = "bash", integrity = "verified", package = "git" }
+
+# git fetch over SSH from the shell's child, not the shell itself.
+[[fact]]
+source = "event"
+time = 11
+fields = { kind = "net_connect", session = "1", pid = "1303", ppid = "1302", uid = "1000", comm = "ssh", path = "/usr/bin/ssh", name = "ssh", dir = "/usr/bin", remote_addr = "140.82.121.4", remote_port = "22", remote_scope = "public", local_scope = "private" }
+
+# Browser: wrapper script, main process, content process, HTTPS.
+[[fact]]
+source = "event"
+time = 20
+fields = { kind = "process_exec", session = "1", pid = "1400", ppid = "1200", uid = "1000", comm = "firefox", path = "/usr/bin/firefox", name = "firefox", dir = "/usr/bin", parent_name = "systemd", integrity = "unverifiable", package = "firefox" }
+
+[[fact]]
+source = "event"
+time = 20
+fields = { kind = "process_exec", session = "1", pid = "1400", ppid = "1200", uid = "1000", comm = "firefox", path = "/usr/lib/firefox/firefox", name = "firefox", dir = "/usr/lib/firefox", parent_name = "systemd", integrity = "verified", package = "firefox" }
+
+[[fact]]
+source = "event"
+time = 21
+fields = { kind = "process_exec", session = "1", pid = "1410", ppid = "1400", uid = "1000", comm = "Isolated Web Co", path = "/usr/lib/firefox/firefox", name = "firefox", dir = "/usr/lib/firefox", parent_path = "/usr/lib/firefox/firefox", parent_name = "firefox", integrity = "verified", package = "firefox" }
+
+[[fact]]
+source = "event"
+time = 22
+fields = { kind = "net_connect", session = "1", pid = "1400", uid = "1000", comm = "Socket Thread", path = "/usr/lib/firefox/firefox", name = "firefox", dir = "/usr/lib/firefox", remote_addr = "93.184.215.14", remote_port = "443", remote_scope = "public", local_scope = "private" }
+
+# A downloaded file opened from the browser: xdg-open is a shell script, so
+# the exec is of the script, not of a shell.
+[[fact]]
+source = "event"
+time = 30
+fields = { kind = "process_exec", session = "1", pid = "1420", ppid = "1400", uid = "1000", comm = "xdg-open", path = "/usr/bin/xdg-open", name = "xdg-open", dir = "/usr/bin", parent_path = "/usr/lib/firefox/firefox", parent_name = "firefox", integrity = "verified", package = "xdg-utils" }
+
+[[fact]]
+source = "event"
+time = 31
+fields = { kind = "process_exec", session = "1", pid = "1421", ppid = "1420", uid = "1000", comm = "okular", path = "/usr/bin/okular", name = "okular", dir = "/usr/bin", parent_path = "/usr/bin/xdg-open", parent_name = "xdg-open", integrity = "verified", package = "okular" }
+
+# A link clicked in the PDF goes back through xdg-open.
+[[fact]]
+source = "event"
+time = 40
+fields = { kind = "process_exec", session = "1", pid = "1430", ppid = "1421", uid = "1000", comm = "xdg-open", path = "/usr/bin/xdg-open", name = "xdg-open", dir = "/usr/bin", parent_path = "/usr/bin/okular", parent_name = "okular", integrity = "verified", package = "xdg-utils" }
+
+# Flatpak application and an AppImage (mounted under /tmp/.mount_*).
+[[fact]]
+source = "event"
+time = 50
+fields = { kind = "process_exec", session = "1", pid = "1500", ppid = "1200", uid = "1000", comm = "signal-desktop", path = "/home/u/.var/app/org.signal.Signal/current/active/files/signal-desktop", name = "signal-desktop", dir = "/home/u/.var/app/org.signal.Signal/current/active/files" }
+
+[[fact]]
+source = "event"
+time = 55
+fields = { kind = "process_exec", session = "1", pid = "1600", ppid = "1200", uid = "1000", comm = "obsidian", path = "/tmp/.mount_ObsidiAbC123/obsidian", name = "obsidian", dir = "/tmp/.mount_ObsidiAbC123" }
+
+[[fact]]
+source = "event"
+time = 56
+fields = { kind = "net_connect", session = "1", pid = "1600", uid = "1000", comm = "obsidian", path = "/tmp/.mount_ObsidiAbC123/obsidian", name = "obsidian", dir = "/tmp/.mount_ObsidiAbC123", remote_addr = "104.21.0.1", remote_port = "443", remote_scope = "public", local_scope = "private" }
+
+# Steam from the home.
+[[fact]]
+source = "event"
+time = 60
+fields = { kind = "process_exec", session = "1", pid = "1700", ppid = "1200", uid = "1000", comm = "steam", path = "/home/u/.local/share/Steam/ubuntu12_32/steam", name = "steam", dir = "/home/u/.local/share/Steam/ubuntu12_32" }

@@ -584,6 +584,10 @@ pub fn run(
 }
 
 #[cfg(test)]
+#[path = "collector_security_tests.rs"]
+mod security_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::event_store::EventFilter;
@@ -591,7 +595,7 @@ mod tests {
     use crate::testutil::TempDir;
     use atala_protocol::kernel;
 
-    fn settings(socket: PathBuf, uid: u32) -> Settings {
+    pub(super) fn settings(socket: PathBuf, uid: u32) -> Settings {
         Settings {
             socket,
             sensor_uid: uid,
@@ -654,7 +658,7 @@ mod tests {
         ));
     }
 
-    fn hello() -> Message {
+    pub(super) fn hello() -> Message {
         Message::Hello {
             protocol: PROTOCOL_VERSION,
             sensor_version: "test".into(),
@@ -663,7 +667,7 @@ mod tests {
         }
     }
 
-    fn me() -> u32 {
+    pub(super) fn me() -> u32 {
         rustix::process::geteuid().as_raw()
     }
 
@@ -673,13 +677,24 @@ mod tests {
         uid: u32,
         client: impl FnOnce(&Path) + Send + 'static,
     ) -> (Summary, Store, Vec<String>) {
+        collect_with(tag, uid, |_| {}, client)
+    }
+
+    /// [`collect`] with adjusted settings.
+    pub(super) fn collect_with(
+        tag: &str,
+        uid: u32,
+        adjust: impl FnOnce(&mut Settings),
+        client: impl FnOnce(&Path) + Send + 'static,
+    ) -> (Summary, Store, Vec<String>) {
         let tmp = TempDir::new(tag);
         let sock = tmp.path().join("run/atala").join(SOCKET_FILE);
         let listener = bind(&sock).unwrap();
         let mode = std::fs::metadata(&sock).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         let mut store = Store::open(&tmp.path().join("state")).unwrap();
-        let s = settings(sock.clone(), uid);
+        let mut s = settings(sock.clone(), uid);
+        adjust(&mut s);
         let t = std::thread::spawn(move || client(&sock));
         let mut logs = Vec::new();
         let summary = run(&mut store, &listener, &s, &mut |m| logs.push(m.to_owned())).unwrap();

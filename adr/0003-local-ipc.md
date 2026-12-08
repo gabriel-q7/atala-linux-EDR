@@ -88,6 +88,13 @@ gRPC and TCP are rejected (dependencies, network exposure).
    malformed frames and a pseudo-random input test; a coverage-guided fuzzer
    is not set up yet. Peer-UID rejection and invalid-message handling are
    tested with real sockets in `internal/src/collector.rs`.
-2. Security tests: wrong UID rejected, oversized frame rejected, slow reader
-   does not grow daemon memory (Phase 6).
-3. Measure throughput at the expected event rate in a VM.
+2. Done (Phase 6, ADR 0011): wrong UID rejected, oversized and malformed
+   frames end the session with a reason, pseudo-random byte streams over
+   real sockets, a stalled sensor is disconnected at shutdown, and a flood
+   into a 16-slot queue drops and counts instead of growing
+   (`internal/src/collector_security_tests.rs`). The CLI ↔ daemon channel
+   does not exist yet; its tests come with it.
+3. Throughput measured for the user-space path with `atala-loadgen`
+   (`measure-ingest.sh`; numbers in
+   [06-performance-requirements.md](../docs/06-performance-requirements.md)).
+   A coverage-guided fuzzer is still not set up.

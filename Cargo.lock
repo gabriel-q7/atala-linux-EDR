@@ -45,6 +45,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "atala-loadgen"
+version = "0.1.0"
+dependencies = [
+ "atala-protocol",
+ "serde_json",
+]
+
+[[package]]
 name = "atala-protocol"
 version = "0.1.0"
 dependencies = [

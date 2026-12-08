@@ -1,0 +1,21 @@
+[package]
+name = "atala-loadgen"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Synthetic sensor for Atala collector load and IPC tests (development only)"
+publish = false
+
+[[bin]]
+name = "atala-loadgen"
+path = "src/main.rs"
+
+[dependencies]
+# Builds valid messages with the real schema and framing.
+atala-protocol = { path = "../../internal/protocol" }
+serde_json = "1.0.154"
+
+[lints]
+workspace = true

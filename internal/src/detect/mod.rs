@@ -18,6 +18,7 @@ pub mod facts;
 pub mod glob;
 pub mod rule;
 pub mod run;
+pub mod scenario;
 
 use std::collections::{BTreeMap, HashSet};
 

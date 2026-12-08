@@ -6,6 +6,52 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Phase 6: security and performance validation
+
+- Privilege review in [docs/04-security-model.md](docs/04-security-model.md)
+  §4.5.1, kept true by `automation/testing/security-checks.sh`. The script
+  checks against reviewed call sites:
+  - process spawning, shells and helper programs;
+  - signals and privilege changes;
+  - file writes;
+  - network code and crates;
+  - `unsafe`;
+  - eBPF program types and helpers.
+
+  Code placed after a test module cannot escape the checks.
+- IPC security tests over real sockets
+  (`internal/src/collector_security_tests.rs`):
+  - malformed messages mid-session, bad hellos, pseudo-random byte streams;
+  - a stalled sensor;
+  - exact event accounting under a flood and at the storage cap.
+- `atala-loadgen` (`tests/loadgen`): an unprivileged synthetic sensor
+  that sends valid events at a fixed rate. Development only, not installed.
+- `automation/benchmarking/measure-ingest.sh` (`make benchmark-ingest`):
+  collector throughput, sent vs. stored vs. dropped, CPU, peak RSS and idle
+  cost, in a throwaway home.
+- `test-sensor-vm.sh --mode storm` (`make test-sensor-storm`):
+  - idle sensor CPU and RSS;
+  - two exec floods in a KVM guest, with default and smallest buffers.
+
+  It checks that every kernel record is read or counted as a ring drop,
+  every emitted event is written, and every missing exec is covered by the
+  drop counters.
+- Benign-scenario corpus for detection quality
+  (`tests/scenarios/benign/`, `internal/src/detect/scenario.rs`): seven
+  scenarios of desktop activity, each listing the alerts it is known to
+  raise. Results are in docs/07 §7.7.
+- `run-tests.sh` suites `security`, `quality` and `performance`; `all` now
+  includes the static security checks. Make targets `test-security`,
+  `test-quality`, `test-performance`, `benchmark-ingest`,
+  `test-sensor-storm`.
+- ADR 0011.
+
+### Fixed — Phase 6
+
+- `process.exec-from-memory` missed memfd names that contain `/`, such as
+  runc's `runc_cloned:/proc/self/exe` or any name an attacker chooses. The
+  glob is now `/memfd:**`. A fixture covers the case.
+
 ### Added — Phase 5: CLI and notifications
 
 - `atala events show ID`: one event with the program the process was

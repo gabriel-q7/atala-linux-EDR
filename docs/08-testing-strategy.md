@@ -5,26 +5,30 @@
 | Level | Purpose | Where it runs | Status |
 |---|---|---|---|
 | Unit | Logic in isolation (CLI parsing, schema, framing, decoding, normalization, collector with real Unix sockets, storage, rule loading, glob matching, scoring, correlation, detection runs on a real database, D-Bus marshalling and a fake bus, rule overrides, event context, diagnostics redaction) | Host, `cargo test` | [Implemented] |
-| Rule fixtures | Every rule ships synthetic facts that must and must not match; run by `cargo test` and `atala rules test` | Host | [Implemented] Phase 4 (29 rules, 82 fixtures) |
+| Rule fixtures | Every rule ships synthetic facts that must and must not match; run by `cargo test` and `atala rules test` | Host | [Implemented] Phase 4 (29 rules, 83 fixtures) |
 | Automation | Behaviour of Bash automation (exit codes, JSON shape, privacy, manifests) | Host, unprivileged, temp dirs | [Implemented] |
 | Integration | Components together; anything touching the kernel (eBPF load/attach, IPC with real peers) | **KVM/QEMU VM** (`make test-sensor-vm`) | [Implemented] Phase 2: probe and run mode passed on kernel 6.12 |
 | Integration (no kernel) | Persistence reconcile and integrity end-to-end: real `atala` binary, isolated `XDG_*` state, throwaway `HOME` and executables directory, read-only reads of the host | Host, unprivileged (`tests/integration/test-automation.sh`) | [Implemented] Phase 3; Phase 4 adds `atala detect`/`alerts` on persistence changes with an allowlisted file; Phase 5 adds `events show` on synthetic sensor events, `rules disable/enable`, alert filters, redacted `diagnostics`, and `notifications` with no session bus; persistence atomics in a VM [Planned] (ADR 0007) |
-| End-to-end | Install → run → synthetic activity → alert visible in CLI | VM | [Planned] Phase 6 |
-| Security | Privilege review, IPC fuzzing/peer checks, untrusted input handling, no-remediation guarantees | VM + host for static checks | [Planned] Phase 6 |
-| Performance | Idle CPU/RSS, footprint, event throughput and loss | VM and host | Tooling [Implemented]; runs [Planned] |
-| Compatibility | Sensor and inventory across kernels and distributions | VMs per distro/kernel | Host kernel 6.12 probe only; others [Planned] |
+| End-to-end | Install → run → synthetic activity → alert visible in CLI | VM | [Planned] Phase 7 (needs an installation) |
+| Security | Static privilege checks (`security-checks.sh`: spawning, signals, privilege changes, file writes, network code, `unsafe`, eBPF program types); hostile IPC input over real sockets; peer checks on both ends; terminal escaping | Host (`make test-security`) | [Implemented] Phase 6 |
+| Detection quality | Benign-scenario corpus (`tests/scenarios/benign/`) through the rules; known false positives listed per scenario | Host (`make test-quality`) | [Implemented] Phase 6 (7 scenarios, 75 facts, 26 known alerts) |
+| Performance | Collector ingest (`measure-ingest.sh` with `atala-loadgen`): throughput, event accounting, CPU, peak RSS, idle; sensor idle and exec-flood loss in a VM (`test-sensor-vm.sh --mode storm`) | Host and KVM guest (`make test-performance`, `make benchmark-ingest`, `make test-sensor-storm`) | [Implemented] Phase 6; the 30-minute idle protocol of docs/06 §6.3 not yet run |
+| Compatibility | Sensor and inventory across kernels and distributions | VMs per distro/kernel | Kernel 6.12 only (probe, run, storm); others [Planned] |
 
 Run with:
 
 ```bash
-make test            # unit + automation, writes evidence
+make test            # unit + automation + static security checks, writes evidence
 make test-quick      # same, no evidence
+make test-security   # static checks + IPC/peer/framing tests
+make test-quality    # rule fixtures + benign scenarios
+make test-performance  # short ingest benchmark (about a minute)
+make test-sensor-storm # kernel event loss in a KVM guest (needs make sensor)
 automation/testing/run-tests.sh --help
 ```
 
-Suites that do not exist yet (`integration`, `e2e`, `security`,
-`performance`) are rejected by the runner as "not implemented" rather than
-reported as passing.
+Suites that do not exist yet (`integration`, `e2e`) are rejected by the
+runner as "not implemented" rather than reported as passing.
 
 ## 8.2 Isolation rules
 

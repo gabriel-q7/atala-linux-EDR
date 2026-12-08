@@ -11,7 +11,7 @@ and notify the user:
 Observe → Collect → Normalize → Analyze → Alert
 ```
 
-> **Project status: Phase 4 (detection engine).**
+> **Project status: Phase 6 (security and performance validation).**
 > Atala takes on-demand, read-only inventories (Phase 1) and records runtime
 > events from an eBPF sensor (Phase 2, validated in a KVM guest on kernel
 > 6.12 only; see [ADR 0006](adr/0006-sensor-design.md)). Phase 3 adds
@@ -26,6 +26,9 @@ Observe → Collect → Normalize → Analyze → Alert
 > been checked with synthetic fixtures only. Phase 5 adds event inspection,
 > rule enable/disable, `atala diagnostics` and optional desktop
 > notifications, off by default ([ADR 0010](adr/0010-cli-inspection-notifications.md)).
+> Phase 6 adds a privilege review enforced by static checks, IPC hostile-input
+> and event-loss tests, resource measurements and a benign-scenario
+> false-positive corpus ([ADR 0011](adr/0011-security-performance-validation.md)).
 > `atala status` says what is active.
 > Atala does not, and will never claim to, detect every threat or provide
 > complete protection.
@@ -60,6 +63,7 @@ Observe → Collect → Normalize → Analyze → Alert
 | Detection engine: declarative rules, baseline comparison, correlation, explainable scores, deduplicated alerts | Implemented (Phase 4); synthetic fixtures and an end-to-end CLI test only |
 | `atala` CLI | `status`, `health`, `inventory`, `events`, `reconcile`, `changes`, `integrity`, `detect`, `alerts`, `rules`, `notifications`, `diagnostics`, `config validate`, `version`, `help` |
 | Event inspection, alert filters, rule enable/disable, diagnostics, optional D-Bus desktop notifications | Implemented (Phase 5); notifications tested on one Xfce desktop |
+| Static privilege checks, IPC security tests, event-loss tests (KVM exec storm, collector floods), resource measurements, benign-scenario detection quality | Implemented (Phase 6); one host and kernel 6.12 only; results in [docs/06](docs/06-performance-requirements.md) §6.4 and [docs/07](docs/07-detection-strategy.md) §7.7 |
 
 ## Quick start
 
@@ -141,8 +145,8 @@ Snapshots, events and changes are stored in `~/.local/state/atala/atala.db`
 variables, file contents and password data are never collected.
 
 No make target requires root, installs packages, or loads eBPF programs on
-the host. `make test-sensor-vm` runs the sensor only inside a disposable KVM
-guest.
+the host. `make test-sensor-vm` and `make test-sensor-storm` run the sensor
+only inside a disposable KVM guest.
 
 ## Repository layout
 
@@ -153,7 +157,7 @@ guest.
 | [cmd/atala/](cmd/atala/) | `atala` CLI crate |
 | [internal/](internal/README.md) | `atala-core` library: config, inventory, collector, storage, health; `internal/protocol` event schema and IPC |
 | [sensor/](sensor/README.md) | eBPF sensor: programs, shared layout, `atala-sensor` loader |
-| [rules/](rules/README.md) | Planned detection rules and rule format |
+| [rules/](rules/README.md) | Built-in detection rules and rule format |
 | [configs/](configs/atala.example.toml) | Example configuration |
 | [deployments/](deployments/README.md) | systemd and virtualization notes |
 | [automation/](automation/README.md) | Bash automation |

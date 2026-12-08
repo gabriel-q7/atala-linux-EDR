@@ -1,0 +1,78 @@
+name = "user-configuration"
+description = """
+The user changes their own setup: rustup appends a line to ~/.profile, the
+user edits ~/.bashrc, enables Syncthing as a user service, turns on
+"start at login" in a chat application, adds a cron job and copies in their
+own SSH key from another machine. These are exactly the changes the
+persistence rules exist to show, so each is reported once."""
+
+[[known_alert]]
+rule = "persistence.shell-startup"
+subject = "/home/u/.profile"
+reason = "Installers that add PATH entries (rustup) are listed in the rule's false positives."
+
+[[known_alert]]
+rule = "persistence.shell-startup"
+subject = "/home/u/.bashrc"
+reason = "Editing your own shell configuration."
+
+[[known_alert]]
+rule = "persistence.user-systemd-unit"
+subject = "/home/u/.config/systemd/user/default.target.wants/syncthing.service"
+reason = "`systemctl --user enable syncthing` adds an enablement link."
+
+[[known_alert]]
+rule = "persistence.autostart"
+subject = "/home/u/.config/autostart/discord.desktop"
+reason = "Enabling start at login in an application's settings."
+
+[[known_alert]]
+rule = "persistence.cron"
+subject = "/var/spool/cron/u"
+reason = "`crontab -e` by the user."
+
+[[known_alert]]
+rule = "persistence.ssh-authorized-keys"
+subject = "/home/u/.ssh/authorized_keys"
+reason = "ssh-copy-id from the user's laptop."
+
+[[fact]]
+source = "change"
+time = 0
+fields = { kind = "modified", category = "shell_startup", path = "/home/u/.profile", name = ".profile", dir = "/home/u", changed = "size,mtime,sha256" }
+
+[[fact]]
+source = "change"
+time = 600
+fields = { kind = "modified", category = "shell_startup", path = "/home/u/.bashrc", name = ".bashrc", dir = "/home/u", changed = "size,mtime,sha256" }
+
+[[fact]]
+source = "change"
+time = 600
+fields = { kind = "added", category = "systemd_user", path = "/home/u/.config/systemd/user/default.target.wants/syncthing.service", name = "syncthing.service", dir = "/home/u/.config/systemd/user/default.target.wants", type = "symlink", link_target = "/usr/lib/systemd/user/syncthing.service" }
+
+[[fact]]
+source = "change"
+time = 1200
+fields = { kind = "added", category = "autostart", path = "/home/u/.config/autostart/discord.desktop", name = "discord.desktop", dir = "/home/u/.config/autostart" }
+
+[[fact]]
+source = "change"
+time = 1800
+fields = { kind = "added", category = "cron", path = "/var/spool/cron/u", name = "u", dir = "/var/spool/cron" }
+
+[[fact]]
+source = "change"
+time = 2400
+fields = { kind = "modified", category = "ssh_keys", path = "/home/u/.ssh/authorized_keys", name = "authorized_keys", dir = "/home/u/.ssh", keys_added = "1", keys_removed = "0" }
+
+# Removing things is not reported by the persistence rules.
+[[fact]]
+source = "change"
+time = 3000
+fields = { kind = "removed", category = "autostart", path = "/home/u/.config/autostart/old-app.desktop", name = "old-app.desktop", dir = "/home/u/.config/autostart" }
+
+[[fact]]
+source = "change"
+time = 3000
+fields = { kind = "modified", category = "ssh_keys", path = "/home/u/.ssh/authorized_keys", name = "authorized_keys", dir = "/home/u/.ssh", keys_added = "0", keys_removed = "1" }

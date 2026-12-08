@@ -69,16 +69,16 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 |---|---|---|
 | NFR-SEC-1 | Read-only: no process termination, file modification, permission, account, service or firewall changes. | Policy; enforced by review and tests |
 | NFR-SEC-2 | Only the sensor process holds eBPF-related capabilities (`CAP_BPF`, `CAP_PERFMON`; others only if a kernel requires them). | [Implemented] in design: the sensor drops to `nobody` after attach; the collector and CLI run unprivileged. Privilege drop verified in the VM test |
-| NFR-SEC-3 | IPC uses Unix domain sockets with peer-credential checks and a maximum message size. | [Implemented] for the sensor socket (ADR 0003, 0006; tests for wrong UID, oversized and malformed frames) |
-| NFR-SEC-4 | Event data is never interpreted as a command or passed to a shell. | Policy |
-| NFR-SEC-5 | No network-facing API. | Policy |
+| NFR-SEC-3 | IPC uses Unix domain sockets with peer-credential checks and a maximum message size. | [Implemented] for the sensor socket (ADR 0003, 0006; tests for wrong UID, oversized and malformed frames; Phase 6 hostile-input tests, ADR 0011) |
+| NFR-SEC-4 | Event data is never interpreted as a command or passed to a shell. | Policy; `security-checks.sh` fails on any spawn site, shell or non-literal helper program outside the reviewed one (Phase 6) |
+| NFR-SEC-5 | No network-facing API. | Policy; `security-checks.sh` fails on TCP/UDP sockets or network crates (Phase 6) |
 | NFR-PRV-1 | Default configuration excludes command-line arguments, environment variables, process memory and file contents. | [Implemented] for inventory and events (exec events carry only the executable path); enabling them is rejected by config validation (tested) |
 | NFR-PRV-2 | No telemetry, no automatic upload. | Policy |
 | NFR-PRV-3 | Data retention is bounded and configurable. | [Implemented] for snapshots (`snapshots_keep`), events (`events_days`), changes (`changes_days`) and alerts (`alerts_days`; signals 7 days), under `max_database_mb` |
-| NFR-PERF-1 | Idle CPU below 1% of one core (target). | [Unvalidated] |
-| NFR-PERF-2 | Idle memory 50–100 MB total (target). | [Unvalidated] |
-| NFR-PERF-3 | Installation footprint below 500 MB (target). | [Unvalidated] |
-| NFR-PERF-4 | All queues bounded, with explicit backpressure and drop accounting. | [Implemented] (ring buffer, sensor queue, collector queue, storage cap; unit-tested in user space); storm test [Planned] Phase 6 |
+| NFR-PERF-1 | Idle CPU below 1% of one core (target). | Short runs within target (sensor in a VM, collector on the host; docs/06 §6.4); the 30-minute protocol is not yet run |
+| NFR-PERF-2 | Idle memory 50–100 MB total (target). | Short runs within target (docs/06 §6.4) |
+| NFR-PERF-3 | Installation footprint below 500 MB (target). | Binaries measured (docs/06 §6.4); 7 days of data not measured |
+| NFR-PERF-4 | All queues bounded, with explicit backpressure and drop accounting. | [Implemented]; exec storm in a VM and collector floods account for every record and event (Phase 6, ADR 0011) |
 | NFR-REL-1 | Missing kernel features degrade gracefully and are reported, never silently ignored. | [Implemented] for inventory sources (per-source coverage) and sensor sources (disabled with a reason) |
 | NFR-REL-2 | Configuration is validated before use; invalid config fails fast. | [Implemented] |
 | NFR-OPS-1 | Structured logging; quiet by default in the background. | [Planned] |

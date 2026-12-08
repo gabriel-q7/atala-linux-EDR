@@ -15,6 +15,13 @@
 #          generate benign synthetic activity (exec of /bin/true, a TCP
 #          connect to a closed loopback port) and check the resulting events,
 #          parent tracking, privilege drop and drop counters.
+#   storm  Phase 6 event-loss test: an idle sensor run (CPU and memory with
+#          nothing to report), then two sensor runs (default buffers, then
+#          the smallest ring buffer and queue) while the guest runs
+#          /bin/true in a tight loop. Checks that every kernel record was
+#          read or counted as a ring drop, that every emitted event was
+#          written, that lost execs are covered by the drop counters, and
+#          records the sensor's CPU time and peak RSS.
 
 set -Eeuo pipefail
 
@@ -26,8 +33,10 @@ usage() {
 Usage: test-sensor-vm.sh [options]
 
 Options:
-  --mode MODE      probe, run, or auto (default): run if the sensor binary has
-                   an embedded eBPF object, otherwise probe.
+  --mode MODE      probe, run, storm, or auto (default): run if the sensor
+                   binary has an embedded eBPF object, otherwise probe.
+  --execs N        storm mode: /bin/true executions per sensor run
+                   (default: 3000).
   --sensor PATH    atala-sensor binary (default: target/debug/atala-sensor).
   --kernel PATH    Kernel image (default: /boot/vmlinuz-$(uname -r) or the
                    newest readable /boot/vmlinuz*).
@@ -53,6 +62,7 @@ sensor="${ATALA_ROOT}/target/debug/atala-sensor"
 kernel=""
 memory=512
 timeout_s=120
+execs=3000
 while (($# > 0)); do
   case "$1" in
     --mode)
@@ -71,6 +81,10 @@ while (($# > 0)); do
       memory="${2:-}"
       shift
       ;;
+    --execs)
+      execs="${2:-}"
+      shift
+      ;;
     --timeout)
       timeout_s="${2:-}"
       shift
@@ -85,7 +99,10 @@ while (($# > 0)); do
   shift
 done
 
-case "${mode}" in auto | probe | run) ;; *) usage_error "--mode must be auto, probe or run" ;; esac
+case "${mode}" in auto | probe | run | storm) ;; *) usage_error "--mode must be auto, probe, run or storm" ;; esac
+if [[ ! "${execs}" =~ ^[0-9]+$ ]] || ((execs < 100 || execs > 100000)); then
+  usage_error "--execs must be a number between 100 and 100000"
+fi
 if [[ ! "${memory}" =~ ^[0-9]+$ ]] || ((memory < 128)); then
   usage_error "--memory must be a number >= 128"
 fi
@@ -109,8 +126,12 @@ fi
 if [[ "${mode}" == "auto" ]]; then
   if "${sensor}" version | grep -q 'eBPF object: embedded'; then mode="run"; else mode="probe"; fi
 fi
-if [[ "${mode}" == "run" ]] && ! "${sensor}" version | grep -q 'eBPF object: embedded'; then
-  die "${EXIT_FAILURE}" "--mode run needs an atala-sensor built with 'make sensor'"
+if [[ "${mode}" == "run" || "${mode}" == "storm" ]] && ! "${sensor}" version | grep -q 'eBPF object: embedded'; then
+  die "${EXIT_FAILURE}" "--mode ${mode} needs an atala-sensor built with 'make sensor'"
+fi
+# An idle run of 20 s, two storm runs of 30 s each, plus boot.
+if [[ "${mode}" == "storm" ]] && ((timeout_s < 180)); then
+  timeout_s=180
 fi
 
 out_dir="${ATALA_VM_DIR:-${ATALA_ROOT}/results/vm}/sensor-test-$(utc_stamp)"
@@ -163,11 +184,79 @@ mount -t tracefs tracefs /sys/kernel/tracing 2>/dev/null
 ip link set lo up
 out=/dev/ttyS1
 mode=probe
+execs=3000
 for word in $(cat /proc/cmdline); do
-  case "${word}" in atala.mode=*) mode="${word#atala.mode=}" ;; esac
+  case "${word}" in
+    atala.mode=*) mode="${word#atala.mode=}" ;;
+    atala.execs=*) execs="${word#atala.execs=}" ;;
+  esac
 done
+uptime_cs() { local u; read -r u _ </proc/uptime; u="${u/./}"; echo "$((10#${u}))"; }
 echo "ATALA-VM-BEGIN mode=${mode}" >"${out}"
-if [ "${mode}" = run ]; then
+if [ "${mode}" = storm ]; then
+  rc=0
+  # Idle: the sensor attached for 20 s while the guest does nothing.
+  start="$(uptime_cs)"
+  /bin/atala-sensor run --stdout --sources process_exec,process_exit \
+    --duration 20 --user nobody >/tmp/idle.jsonl 2>/dev/ttyS0 &
+  sensor=$!
+  sleep 18
+  read -r stat <"/proc/${sensor}/stat"
+  rest="${stat##*) }"
+  set -- ${rest}
+  ticks=$((${12} + ${13}))
+  hwm=0
+  while read -r key value _; do
+    [ "${key}" = "VmHWM:" ] && hwm="${value}"
+  done <"/proc/${sensor}/status"
+  sample="$(uptime_cs)"
+  wait "${sensor}" || rc=1
+  echo "ATALA-IDLE-RESULT cpu_ticks=${ticks} cpu_wall_cs=$((sample - start)) peak_rss_kb=${hwm}" >"${out}"
+  for cfg in 1024:8192 4:64; do
+    ring="${cfg%%:*}"
+    queue="${cfg##*:}"
+    log="/tmp/storm-${ring}.jsonl"
+    start="$(uptime_cs)"
+    /bin/atala-sensor run --stdout --sources process_exec,process_exit \
+      --ring-buffer-kib "${ring}" --queue "${queue}" --duration 30 --user nobody \
+      >"${log}" 2>/dev/ttyS0 &
+    sensor=$!
+    sleep 3
+    loop_start="$(uptime_cs)"
+    i=0
+    while [ "${i}" -lt "${execs}" ]; do
+      /bin/true
+      i=$((i + 1))
+    done
+    loop_end="$(uptime_cs)"
+    # CPU time and peak memory while the sensor is still running.
+    read -r stat <"/proc/${sensor}/stat"
+    rest="${stat##*) }"
+    set -- ${rest}
+    ticks=$((${12} + ${13}))
+    hwm=0
+    while read -r key value _; do
+      [ "${key}" = "VmHWM:" ] && hwm="${value}"
+    done <"/proc/${sensor}/status"
+    sample="$(uptime_cs)"
+    wait "${sensor}" || rc=1
+    events=0
+    exec_true=0
+    stats=""
+    while IFS= read -r line; do
+      case "${line}" in
+        '{"type":"event"'*)
+          events=$((events + 1))
+          case "${line}" in *'"path":"/bin/true"'*) exec_true=$((exec_true + 1)) ;; esac
+          ;;
+        '{"type":"stats"'*) stats="${line}" ;;
+      esac
+    done <"${log}"
+    echo "ATALA-STORM-RESULT ring_kib=${ring} queue=${queue} execs=${execs} events=${events} exec_true=${exec_true} loop_cs=$((loop_end - loop_start)) cpu_ticks=${ticks} cpu_wall_cs=$((sample - start)) clk_tck=100 peak_rss_kb=${hwm}" >"${out}"
+    echo "ATALA-STORM-STATS ring_kib=${ring} ${stats}" >"${out}"
+    : >"${log}"
+  done
+elif [ "${mode}" = run ]; then
   /bin/atala-sensor run --stdout --sources process_exec,process_exit,network \
     --duration 8 --user nobody >"${out}" 2>/dev/ttyS0 &
   sensor=$!
@@ -199,7 +288,7 @@ set +e
 timeout "${timeout_s}" qemu-system-x86_64 \
   -machine "q35,accel=kvm" -cpu host -smp 2 -m "${memory}" \
   -kernel "${kernel}" -initrd "${initrd}" \
-  -append "console=ttyS0 quiet loglevel=3 panic=-1 rdinit=/init atala.mode=${mode}" \
+  -append "console=ttyS0 quiet loglevel=3 panic=-1 rdinit=/init atala.mode=${mode} atala.execs=${execs}" \
   -display none -monitor none -nic none -no-reboot \
   -serial "file:${console}" -serial "file:${output}" \
   -sandbox "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny"
@@ -243,6 +332,64 @@ if [[ "${mode}" == "probe" ]]; then
   if have jq; then
     check "offsets resolved for all sources" jq -e '.plan.enabled == ["process_exec","process_exit","network"] and (.plan.disabled | length == 0)' <<<"${json}"
     printf 'config_map=%s\n' "$(jq -c '.plan.config' <<<"${json}")" >>"${summary}"
+  fi
+elif [[ "${mode}" == "storm" ]]; then
+  require_cmd jq
+  # storm_value <ring_kib> <key> : value from the ATALA-STORM-RESULT line.
+  storm_value() {
+    grep "^ATALA-STORM-RESULT ring_kib=$1 " "${output}" | tr -d '\r' | tr ' ' '\n' | sed -n "s/^$2=//p"
+  }
+  storm_stats() { grep "^ATALA-STORM-STATS ring_kib=$1 " "${output}" | sed 's/^[^{]*//'; }
+  # every_record_accounted <ring>: records read + ring drops >= 3 records
+  # (fork, exec, exit) per /bin/true.
+  every_record_accounted() {
+    storm_stats "$1" | jq -e --argjson n "${execs}" '.body.records_read + .body.ring_drops >= 3 * $n'
+  }
+  # every_event_written <ring>: event lines == events_sent.
+  every_event_written() {
+    [[ "$(storm_value "$1" events)" == "$(storm_stats "$1" | jq '.body.events_sent')" ]]
+  }
+  # losses_explained <ring>: /bin/true execs not seen <= counted drops.
+  losses_explained() {
+    storm_stats "$1" | jq -e --argjson n "${execs}" --argjson seen "$(storm_value "$1" exec_true)" \
+      '($n - $seen) <= (.body.ring_drops + .body.queue_drops)'
+  }
+  drops_counted() { storm_stats "$1" | jq -e '.body.ring_drops + .body.queue_drops > 0'; }
+  loop_within_run() { (($(storm_value "$1" loop_cs) < 2500)); }
+  rss_below_target() { (($(storm_value "$1" peak_rss_kb) < 100 * 1024)); }
+  for ring in 1024 4; do
+    check "storm ring=${ring}: result recorded" grep -q "^ATALA-STORM-RESULT ring_kib=${ring} " "${output}"
+    check "storm ring=${ring}: exec loop finished while the sensor ran" loop_within_run "${ring}"
+    check "storm ring=${ring}: every kernel record read or counted as a ring drop" every_record_accounted "${ring}"
+    check "storm ring=${ring}: every emitted event written" every_event_written "${ring}"
+    check "storm ring=${ring}: missing execs covered by drop counters" losses_explained "${ring}"
+    check "storm ring=${ring}: sensor peak RSS below 100 MB" rss_below_target "${ring}"
+    if [[ -n "$(storm_stats "${ring}")" ]]; then
+      jq -c --argjson n "${execs}" --argjson seen "$(storm_value "${ring}" exec_true)" \
+        --argjson ticks "$(storm_value "${ring}" cpu_ticks)" --argjson wall "$(storm_value "${ring}" cpu_wall_cs)" \
+        --argjson loop "$(storm_value "${ring}" loop_cs)" --argjson rss "$(storm_value "${ring}" peak_rss_kb)" \
+        --argjson ring "${ring}" --arg queue "$(storm_value "${ring}" queue)" \
+        '{ring_kib: $ring, queue: ($queue | tonumber), execs: $n, exec_seen: $seen,
+          exec_loss_percent: (($n - $seen) / $n * 10000 | round / 100),
+          exec_rate_per_s: (if $loop > 0 then ($n / $loop * 100 | round) else null end),
+          records_read: .body.records_read, ring_drops: .body.ring_drops, queue_drops: .body.queue_drops,
+          decode_errors: .body.decode_errors, events_sent: .body.events_sent,
+          sensor_cpu_percent_one_core: (if $wall > 0 then ($ticks / $wall * 100 * 100 | round / 100) else null end),
+          sensor_peak_rss_mb: ($rss / 1024 * 10 | round / 10)}' <<<"$(storm_stats "${ring}")" |
+        sed 's/^/storm=/' >>"${summary}"
+    fi
+  done
+  check "storm: drops counted under the smallest buffers" drops_counted 4
+  idle_value() { grep '^ATALA-IDLE-RESULT ' "${output}" | tr -d '\r' | tr ' ' '\n' | sed -n "s/^$1=//p"; }
+  # Target from docs/06 (sensor and daemon together < 1% of one CPU).
+  idle_cpu_below_target() { (($(idle_value cpu_ticks) * 100 < $(idle_value cpu_wall_cs))); }
+  check "idle: sensor result recorded" grep -q '^ATALA-IDLE-RESULT ' "${output}"
+  check "idle: sensor CPU below 1% of one CPU" idle_cpu_below_target
+  if grep -q '^ATALA-IDLE-RESULT ' "${output}"; then
+    jq -nc --argjson ticks "$(idle_value cpu_ticks)" --argjson wall "$(idle_value cpu_wall_cs)" \
+      --argjson rss "$(idle_value peak_rss_kb)" \
+      '{duration_s: ($wall / 100), sensor_cpu_percent_one_core: (if $wall > 0 then ($ticks / $wall * 100 * 100 | round / 100) else null end),
+        sensor_peak_rss_mb: ($rss / 1024 * 10 | round / 10)}' | sed 's/^/idle=/' >>"${summary}"
   fi
 else
   require_cmd jq

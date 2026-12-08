@@ -156,6 +156,71 @@ Design and rationale: [ADR 0006](../adr/0006-sensor-design.md).
   collector socket. The peer-UID check limits the effect to "connect and
   close"; a system deployment (Phase 7) moves the socket to `/run/atala`.
 
+## 4.5.1 Privilege review (Phase 6) [Implemented]
+
+Design: [ADR 0011](../adr/0011-security-performance-validation.md). Reviewed
+on 2026-12-07 against the code, not the plans in 4.4: `atalad` and the
+systemd deployment do not exist yet (Phase 7).
+
+| Component | Runs as | Privileged operations it performs | Checked by |
+|---|---|---|---|
+| `atala-sensor run` | root (or `CAP_BPF` + `CAP_PERFMON`) until attached, then `nobody` with no capabilities and `no_new_privs` | read tracefs formats; connect to the collector socket and check its UID; load and attach four tracepoint programs; read the ring buffer and drop counter | VM test (`running as uid 65534`, attach, drops counted); unit test of the peer check |
+| `atala-sensor probe` | any user | none; reads `/proc`, `/sys` and tracefs files | unit tests, VM probe mode |
+| `atala` (CLI, collector, reconcile, detect) | the invoking user | none. Spawns only `systemctl` and `rpm` (fixed arguments, no shell, minimal environment, timeout); signals only that helper, after its timeout; writes only its state directory, runtime directory and socket | `security-checks.sh`, unit and end-to-end tests |
+| `atala-loadgen` (tests only) | the invoking user | none; connects to a collector socket and sends synthetic events | unit tests |
+
+`automation/testing/security-checks.sh` (`make test-security`) keeps this
+table true. It fails when unreviewed code does any of the following:
+
+- spawns a program, spawns a shell, or uses a helper program that is not a
+  fixed literal;
+- sends a signal, or changes uid, gid, groups or capabilities;
+- writes, removes or changes the mode of a file outside the reviewed files;
+- opens a TCP or UDP socket, or depends on a network or async-runtime crate;
+- re-allows `unsafe`;
+- adds an eBPF program that is not a tracepoint, or a behaviour-changing
+  helper.
+
+The script also checks that both ends of the sensor socket check
+`SO_PEERCRED`.
+
+Findings:
+
+- **Root follows a user-chosen socket path** (already listed in 4.5): the
+  sensor connects before it drops privileges. The peer-UID check limits the
+  effect to connect and close. Fixed in Phase 7 by a system socket in
+  `/run/atala`.
+- **What the sensor parses while privileged:**
+  - tracefs format files, which the kernel generates; the parser is bounded
+    and unit-tested;
+  - `/proc` and `/sys` capability files;
+  - the user database, through `getpwnam` for `--user`. This follows
+    `/etc/nsswitch.conf` and may load NSS modules.
+
+  All of these are root-owned or kernel-generated. Nothing a user controls is
+  parsed before the drop, except the socket path above.
+- **The sensor's peak RSS is 18 MB** under an exec flood in the VM, with the
+  default and the smallest buffers, because the queue and lineage table are
+  fixed-size.
+- **No new privileged operation** was found beyond those in 4.5.
+- **IPC hostile-input tests** (`collector_security_tests.rs`) run against
+  real sockets:
+  - malformed messages mid-session: unknown type, unknown field, repeated
+    hello, invalid JSON, empty frame, oversized length, truncated frame;
+  - wrong protocol version, and an oversized hello;
+  - 24 connections of pseudo-random bytes;
+  - a sensor that goes quiet after hello;
+  - a flood of 20,000 events with a 16-slot queue, and the storage cap.
+
+  Every connection ends with a stated reason, earlier valid events are
+  kept, nothing panics, and every event is stored or counted as a drop.
+- **Detection evasion fixed:** memfd names containing `/` were not matched
+  by `process.exec-from-memory` (see
+  [07-detection-strategy.md](07-detection-strategy.md#77-evaluation)).
+
+Not reviewed: the eBPF programs' behaviour on kernels other than 6.12, and a
+system-wide deployment (Phase 7).
+
 ## 4.6 IPC security [Proposed]
 
 Decided in [ADR 0003](../adr/0003-local-ipc.md):

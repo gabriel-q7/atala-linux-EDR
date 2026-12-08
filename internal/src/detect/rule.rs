@@ -127,7 +127,7 @@ pub fn fields_for(source: FactSource) -> &'static [&'static str] {
     }
 }
 
-fn known_field(source: FactSource, f: &str) -> bool {
+pub(crate) fn known_field(source: FactSource, f: &str) -> bool {
     COMMON_FIELDS.contains(&f) || fields_for(source).contains(&f)
 }
 

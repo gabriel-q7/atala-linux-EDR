@@ -1,0 +1,84 @@
+name = "developer-web"
+description = """
+Web and Go development: Node from nvm running a Vite dev server bound to all
+interfaces, a Python virtual environment inside the project, a PostgreSQL
+container published on all interfaces, and `go run`, which builds into
+/tmp/go-build* and runs the program from there."""
+
+[[known_alert]]
+rule = "network.listen-from-user-location"
+subject = "/home/u/.nvm/versions/node/v22.11.0/bin/node"
+reason = "A development server started from the home and bound to all interfaces (`vite --host`)."
+
+[[known_alert]]
+rule = "baseline.new-listening-socket"
+subject = "tcp 0.0.0.0:5432"
+reason = "A container port published on all interfaces appears as a new listener."
+
+[[known_alert]]
+rule = "process.exec-from-temp"
+subject = "/tmp/go-build2210357713/b001/exe/fetch"
+reason = "`go run` builds into /tmp/go-build* and runs the program from there."
+
+[[known_alert]]
+rule = "network.connect-from-temp"
+subject = "/tmp/go-build2210357713/b001/exe/fetch"
+reason = "The program started by `go run` downloads from the internet."
+
+[[fact]]
+source = "event"
+time = 0
+fields = { kind = "process_exec", session = "1", pid = "3000", ppid = "1301", uid = "1000", comm = "node", path = "/home/u/.nvm/versions/node/v22.11.0/bin/node", name = "node", dir = "/home/u/.nvm/versions/node/v22.11.0/bin", parent_name = "bash" }
+
+[[fact]]
+source = "event"
+time = 2
+fields = { kind = "net_listen", session = "1", pid = "3000", uid = "1000", comm = "node", path = "/home/u/.nvm/versions/node/v22.11.0/bin/node", name = "node", dir = "/home/u/.nvm/versions/node/v22.11.0/bin", local_addr = "0.0.0.0", local_port = "5173", local_scope = "unspecified" }
+
+[[fact]]
+source = "event"
+time = 3
+fields = { kind = "process_exec", session = "1", pid = "3010", ppid = "3000", uid = "1000", comm = "esbuild", path = "/home/u/src/web/node_modules/@esbuild/linux-x64/bin/esbuild", name = "esbuild", dir = "/home/u/src/web/node_modules/@esbuild/linux-x64/bin", parent_name = "node" }
+
+[[fact]]
+source = "event"
+time = 10
+fields = { kind = "process_exec", session = "1", pid = "3100", ppid = "1301", uid = "1000", comm = "python", path = "/home/u/src/api/.venv/bin/python", name = "python", dir = "/home/u/src/api/.venv/bin", parent_name = "bash" }
+
+[[fact]]
+source = "event"
+time = 11
+fields = { kind = "net_listen", session = "1", pid = "3100", uid = "1000", comm = "python", path = "/home/u/src/api/.venv/bin/python", name = "python", dir = "/home/u/src/api/.venv/bin", local_addr = "127.0.0.1", local_port = "8000", local_scope = "loopback" }
+
+[[fact]]
+source = "event"
+time = 12
+fields = { kind = "process_exec", session = "1", pid = "3110", ppid = "1301", uid = "1000", comm = "black", path = "/home/u/.local/bin/black", name = "black", dir = "/home/u/.local/bin", parent_name = "bash" }
+
+# A database container: the listener appears in the next inventory.
+[[fact]]
+source = "event"
+time = 20
+fields = { kind = "process_exec", session = "1", pid = "3200", ppid = "1301", uid = "1000", comm = "podman", path = "/usr/bin/podman", name = "podman", dir = "/usr/bin", parent_name = "bash", integrity = "verified", package = "podman" }
+
+[[fact]]
+source = "baseline"
+time = 600
+subject = "tcp 0.0.0.0:5432"
+fields = { kind = "added", inventory = "sockets", key = "tcp 0.0.0.0:5432", protocol = "tcp", local_address = "0.0.0.0", local_port = "5432", state = "LISTEN", process = "rootlessport", local_scope = "unspecified" }
+
+# go run: compiled into /tmp/go-build*, run from there, fetches a module index.
+[[fact]]
+source = "event"
+time = 30
+fields = { kind = "process_exec", session = "1", pid = "3300", ppid = "1301", uid = "1000", comm = "go", path = "/usr/bin/go", name = "go", dir = "/usr/bin", parent_name = "bash", integrity = "verified", package = "go" }
+
+[[fact]]
+source = "event"
+time = 34
+fields = { kind = "process_exec", session = "1", pid = "3310", ppid = "3300", uid = "1000", comm = "fetch", path = "/tmp/go-build2210357713/b001/exe/fetch", name = "fetch", dir = "/tmp/go-build2210357713/b001/exe", parent_path = "/usr/bin/go", parent_name = "go" }
+
+[[fact]]
+source = "event"
+time = 35
+fields = { kind = "net_connect", session = "1", pid = "3310", uid = "1000", comm = "fetch", path = "/tmp/go-build2210357713/b001/exe/fetch", name = "fetch", dir = "/tmp/go-build2210357713/b001/exe", remote_addr = "142.250.0.1", remote_port = "443", remote_scope = "public", local_scope = "private" }

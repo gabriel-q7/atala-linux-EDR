@@ -127,12 +127,65 @@ records, the rule's rationale and its documented benign causes.
 - `atala reconcile --watch` has no signal handler. Stopping it (Ctrl-C) is
   safe: each reconciliation is stored in one transaction.
 
-## 7.7 Evaluation [Planned, Phase 6]
+## 7.7 Evaluation
 
-Today each rule ships synthetic fixtures. `atala rules test` and the unit
-tests run them; they check rule logic only.
+### Rule fixtures [Implemented, Phase 4]
 
-Phase 6 adds benign scenarios that trigger rules in a VM, plus the curated
-Atomic Red Team atomics ([ADR 0007](../adr/0007-atomic-red-team-scenarios.md)),
-with expected rule ids in `expect_phase4`. Results will be reported for
-those scenarios only, never as a general detection rate.
+Each rule ships synthetic fixtures (83 in total). `atala rules test` and
+the unit tests run them; they check rule logic only.
+
+### Benign scenarios [Implemented, Phase 6]
+
+Design: [ADR 0011](../adr/0011-security-performance-validation.md).
+
+[tests/scenarios/benign/](../tests/scenarios/benign/) holds seven scenarios
+of ordinary desktop activity (75 facts). They are written as facts, the
+input of the rules. The unit test
+`detect::scenario::tests::benign_scenarios_raise_only_known_alerts` runs
+them through the built-in rules with the default configuration: signal
+rules, scoring, then correlation. Every alert is a false positive by
+construction. Each scenario lists the alerts it is known to raise and why.
+The test fails when an unlisted alert appears or a listed one is no longer
+raised, so this table cannot go stale. Print it with
+`cargo test -p atala-core benign_scenarios -- --nocapture`.
+
+Results on 2026-12-07 (26 alerts from 75 facts, no allowlist):
+
+| Scenario | Alerts | Highest | What raises them |
+|---|---:|---|---|
+| `desktop-session`: terminal, browser, xdg-open from a PDF viewer, Flatpak, AppImage, Steam | 0 | — | — |
+| `containers`: rootless Podman, runc re-executed from a memfd | 1 | medium (55) | `process.exec-from-memory` on runc's sealed copy |
+| `developer-rust`: cargo, rustc, build scripts, a test helper in `/tmp/.tmp*` | 1 | low (45) | `process.exec-from-temp` |
+| `developer-web`: Vite on `0.0.0.0` from nvm, venv, a published container port, `go run` | 4 | medium (55) | `exec-from-temp` and `connect-from-temp` (`go run`), `listen-from-user-location`, `baseline.new-listening-socket` |
+| `package-upgrade`: pacman upgrade with a new service, setuid helper, autostart entry and system account | 8 | low (35) | 7 change rules reduced to info (10–20) by package activity; `baseline.new-user` (35) is not reduced |
+| `aur-build`: AUR helper building in `~/.cache/yay`, package ships a unit | 5 | medium (55) | `exec-from-hidden-dir` ×2, `system-systemd-unit` (10), `correlation.temp-exec-then-persistence` ×2 |
+| `user-configuration`: `.profile`/`.bashrc` edits, user service, autostart, crontab, own SSH key | 6 | medium (60) | one persistence rule per change, by design |
+
+Findings:
+
+- **Fixed: memfd names with a slash evaded `process.exec-from-memory`.**
+  The glob was `/memfd:*`, and `*` stops at `/`. runc's memfd is named
+  `runc_cloned:/proc/self/exe`, and an attacker can choose any name. The
+  rule now uses `/memfd:**`, with a fixture for the case.
+- **Correlations are not reduced by package activity.** In `aur-build`, a
+  unit installed with the package scores 10, but the correlation adds its
+  bonus to the exec signal (30 + 25 = 55, medium). Building from
+  `~/.cache` and installing a service looks like execute-then-persist.
+- **Baseline facts carry no package activity.** A package that creates a
+  system account raises `baseline.new-user` at full score (35).
+- **Developer tools are the main source.** `go run`, test helpers in
+  `/tmp`, AUR builds and dev servers on all interfaces account for 10 of
+  the 26 alerts. `detection.allow` or `atala rules disable` is the intended
+  tuning.
+
+Limits: the scenarios are synthetic and fact-level. They do not exercise the
+collector, reconciliation or fact building, and they measure behaviour on
+known benign patterns, not a false-positive rate on real machines. A
+false-positive rate over days of normal use is still open.
+
+### Attack scenarios [Planned]
+
+The curated Atomic Red Team atomics
+([ADR 0007](../adr/0007-atomic-red-team-scenarios.md)), with expected rule
+ids in `expect_phase4`, still have to be run in a VM. Results will be
+reported for those atomics only, never as a general detection rate.

@@ -29,10 +29,13 @@ style with sections required by `check-repo.sh`:
 | [0008](0008-persistence-integrity-monitoring.md) | Persistence and integrity monitoring (Phase 3) | Accepted (Phase 3; fixtures and one pacman host) |
 | [0009](0009-detection-engine.md) | Detection engine (Phase 4) | Accepted (Phase 4; synthetic fixtures and an end-to-end CLI test) |
 | [0010](0010-cli-inspection-notifications.md) | CLI inspection, rule management, diagnostics and notifications (Phase 5) | Accepted (Phase 5; fake bus, private bus on one Xfce host, end-to-end CLI test) |
+| [0011](0011-security-performance-validation.md) | Security and performance validation (Phase 6) | Accepted (Phase 6; one host, KVM guests on kernel 6.12) |
 
 SQLite (ADR 0004) is implemented and tested in Phases 1–5, and the Unix
 socket transport (ADR 0003) in Phase 2. The Aya loader and Rust eBPF
-programs (ADR 0002, 0006) pass a KVM test on kernel 6.12 only. Nothing has been benchmarked. Statements about ecosystems reflect public documentation and general
+programs (ADR 0002, 0006) pass a KVM test on kernel 6.12 only. Phase 6
+(ADR 0011) benchmarked the sensor in a KVM guest and the collector on one
+host; see docs/06 §6.4. Statements about ecosystems reflect public documentation and general
 engineering experience, not Atala measurements.
 
 ## Adding an ADR

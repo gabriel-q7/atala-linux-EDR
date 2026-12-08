@@ -1,0 +1,64 @@
+name = "developer-rust"
+description = """
+Building and testing a Rust project: cargo and rustc from rustup, build
+scripts and test binaries under target/, and an integration test that
+copies a helper into a temporary directory (tempfile names it /tmp/.tmpXXXXXX)
+and runs it."""
+
+[[known_alert]]
+rule = "process.exec-from-temp"
+subject = "/tmp/.tmpQ3fXk1/bin/helper"
+reason = "Test suites that run binaries from a temporary directory match by design (listed in the rule's false positives)."
+
+[[fact]]
+source = "event"
+time = 0
+fields = { kind = "process_exec", session = "1", pid = "2000", ppid = "1301", uid = "1000", comm = "cargo", path = "/home/u/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo", name = "cargo", dir = "/home/u/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin", parent_name = "bash" }
+
+[[fact]]
+source = "event"
+time = 1
+fields = { kind = "process_exec", session = "1", pid = "2001", ppid = "2000", uid = "1000", comm = "rustc", path = "/home/u/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/rustc", name = "rustc", dir = "/home/u/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin", parent_name = "cargo" }
+
+[[fact]]
+source = "event"
+time = 3
+fields = { kind = "process_exec", session = "1", pid = "2010", ppid = "2000", uid = "1000", comm = "build-script-bu", path = "/home/u/src/app/target/debug/build/ring-5f1c2a/build-script-build", name = "build-script-build", dir = "/home/u/src/app/target/debug/build/ring-5f1c2a", parent_name = "cargo" }
+
+[[fact]]
+source = "event"
+time = 4
+fields = { kind = "process_exec", session = "1", pid = "2011", ppid = "2010", uid = "1000", comm = "cc", path = "/usr/bin/cc", name = "cc", dir = "/usr/bin", parent_name = "build-script-bu", integrity = "verified", package = "gcc" }
+
+[[fact]]
+source = "event"
+time = 20
+fields = { kind = "process_exec", session = "1", pid = "2020", ppid = "2000", uid = "1000", comm = "app-3e9a7c1d", path = "/home/u/src/app/target/debug/deps/app-3e9a7c1d", name = "app-3e9a7c1d", dir = "/home/u/src/app/target/debug/deps", parent_name = "cargo" }
+
+# The test server binds to loopback only.
+[[fact]]
+source = "event"
+time = 21
+fields = { kind = "net_listen", session = "1", pid = "2020", uid = "1000", comm = "app-3e9a7c1d", path = "/home/u/src/app/target/debug/deps/app-3e9a7c1d", name = "app-3e9a7c1d", dir = "/home/u/src/app/target/debug/deps", local_addr = "127.0.0.1", local_port = "38211", local_scope = "loopback" }
+
+[[fact]]
+source = "event"
+time = 21
+fields = { kind = "net_connect", session = "1", pid = "2020", uid = "1000", comm = "app-3e9a7c1d", path = "/home/u/src/app/target/debug/deps/app-3e9a7c1d", name = "app-3e9a7c1d", dir = "/home/u/src/app/target/debug/deps", remote_addr = "127.0.0.1", remote_port = "38211", remote_scope = "loopback" }
+
+[[fact]]
+source = "event"
+time = 22
+fields = { kind = "process_exec", session = "1", pid = "2030", ppid = "2020", uid = "1000", comm = "helper", path = "/tmp/.tmpQ3fXk1/bin/helper", name = "helper", dir = "/tmp/.tmpQ3fXk1/bin", parent_name = "app-3e9a7c1d" }
+
+# The helper talks to the loopback test server.
+[[fact]]
+source = "event"
+time = 22
+fields = { kind = "net_connect", session = "1", pid = "2030", uid = "1000", comm = "helper", path = "/tmp/.tmpQ3fXk1/bin/helper", name = "helper", dir = "/tmp/.tmpQ3fXk1/bin", remote_addr = "127.0.0.1", remote_port = "38211", remote_scope = "loopback" }
+
+# cargo install puts binaries in ~/.cargo/bin.
+[[fact]]
+source = "event"
+time = 60
+fields = { kind = "process_exec", session = "1", pid = "2100", ppid = "1301", uid = "1000", comm = "cargo-nextest", path = "/home/u/.cargo/bin/cargo-nextest", name = "cargo-nextest", dir = "/home/u/.cargo/bin", parent_name = "bash" }

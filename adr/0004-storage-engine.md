@@ -100,5 +100,7 @@ refused.
    about 585 KB per snapshot, so the default 30 snapshots + baseline stay near
    18 MB, well under the 256 MB cap. A single host and run; repeat on other
    hosts before treating it as typical.
-2. Phase 6: event storm test in a VM; confirm bounded memory and that drops
-   are reported rather than writes blocking collection.
+2. Done (Phase 6, ADR 0011) for the collector: floods from `atala-loadgen`
+   and a zero storage cap are stored or counted as collector or storage
+   drops, never block the reader, and keep peak RSS bounded by the queue
+   size (`measure-ingest.sh`, `collector_security_tests.rs`).

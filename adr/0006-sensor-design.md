@@ -144,7 +144,16 @@ Serialization on the sensor socket: JSON frames vs. a binary encoding.
    connect to port 9, drop to uid 65534, 0 ring drops, 0 decode errors
    (21 records, 14 events). `net_listen` was not exercised in the VM.
 2. Verifier acceptance on kernels 5.15 and 6.1 (other guest kernels).
-3. Event storm in a VM: confirm drops are counted at each stage and memory
-   stays bounded (Phase 6).
-4. Measure sensor CPU/RSS and collector write rate against
+3. Done 2026-12-07 on kernel 6.12.117 (`make test-sensor-storm`, release
+   build, 2 vCPUs): 20,000 execs of `/bin/true` at about 2,400/s.
+   - Default buffers (1 MiB ring, 8,192 queue): all 20,000 execs seen,
+     0 drops.
+   - Smallest buffers (4 KiB ring, 64 queue): 91 % of execs lost, all
+     covered by the ring-drop counter (54,570).
+   - In both runs, every record read or counted, and every event written.
+   - Peak sensor RSS 18 MB.
+4. Done for the same guest: the idle sensor used 0.17 % of one CPU over
+   18 s, and 0.71 % over a 30 s run that included the flood. Collector
+   write rate: see
    [06-performance-requirements.md](../docs/06-performance-requirements.md).
+   Not yet done: the 30-minute idle protocol, and other kernels.

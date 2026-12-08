@@ -1,0 +1,138 @@
+name = "package-upgrade"
+description = """
+A full system upgrade with the distribution's package manager, found by the
+next reconciliation: executables replaced and recorded in the package
+database, a new package that ships a service, a setuid helper and an
+autostart entry, creates a system account (passwd, group, shadow) and
+replaces an unmodified sshd_config. Every change carries
+package_activity = true."""
+
+[[known_alert]]
+rule = "filesystem.sensitive-config"
+subject = "/etc/passwd"
+reason = "A package created a system account. Reduced by package activity to score 10 (info), not suppressed."
+
+[[known_alert]]
+rule = "filesystem.sensitive-config"
+subject = "/etc/group"
+reason = "Same account creation. Score 10 (info)."
+
+[[known_alert]]
+rule = "filesystem.sensitive-config"
+subject = "/etc/shadow"
+reason = "Same account creation. Score 10 (info)."
+
+[[known_alert]]
+rule = "persistence.system-systemd-unit"
+subject = "/usr/lib/systemd/system/geoclue.service"
+reason = "New package ships a unit. Reduced by package activity to score 10 (info)."
+
+[[known_alert]]
+rule = "filesystem.setid-executable"
+subject = "/usr/lib/polkit-1/polkit-agent-helper-1"
+reason = "New package installs a setuid helper. Reduced by package activity to score 20 (info)."
+
+[[known_alert]]
+rule = "persistence.autostart"
+subject = "/etc/xdg/autostart/geoclue-demo-agent.desktop"
+reason = "New package installs a system autostart entry. Reduced to score 15 (info)."
+
+[[known_alert]]
+rule = "filesystem.sshd-config"
+subject = "/etc/ssh/sshd_config"
+reason = "openssh upgrade replaced the unmodified file. Reduced to score 15 (info)."
+
+[[known_alert]]
+rule = "baseline.new-user"
+subject = "user geoclue"
+reason = "System account created by the package; baseline facts carry no package activity, so it is not reduced (score 35, low)."
+
+# The upgrade itself, as seen by the sensor.
+[[fact]]
+source = "event"
+time = 0
+fields = { kind = "process_exec", session = "1", pid = "4000", ppid = "3999", uid = "0", comm = "pacman", path = "/usr/bin/pacman", name = "pacman", dir = "/usr/bin", parent_name = "sudo", integrity = "verified", package = "pacman" }
+
+[[fact]]
+source = "event"
+time = 0
+fields = { kind = "net_connect", session = "1", pid = "4000", uid = "0", comm = "pacman", path = "/usr/bin/pacman", name = "pacman", dir = "/usr/bin", remote_addr = "195.201.0.1", remote_port = "443", remote_scope = "public", local_scope = "private" }
+
+# Install scriptlets run through bash; the script file is an argument.
+[[fact]]
+source = "event"
+time = 40
+fields = { kind = "process_exec", session = "1", pid = "4010", ppid = "4000", uid = "0", comm = "bash", path = "/usr/bin/bash", name = "bash", dir = "/usr/bin", parent_path = "/usr/bin/pacman", parent_name = "pacman", integrity = "verified", package = "bash" }
+
+[[fact]]
+source = "event"
+time = 41
+fields = { kind = "process_exec", session = "1", pid = "4011", ppid = "4010", uid = "0", comm = "systemd-sysuser", path = "/usr/bin/systemd-sysusers", name = "systemd-sysusers", dir = "/usr/bin", parent_name = "bash", integrity = "verified", package = "systemd" }
+
+[[fact]]
+source = "event"
+time = 42
+fields = { kind = "process_exec", session = "1", pid = "4012", ppid = "4000", uid = "0", comm = "ldconfig", path = "/usr/bin/ldconfig", name = "ldconfig", dir = "/usr/bin", parent_name = "pacman", integrity = "verified", package = "glibc" }
+
+# Reconciliation after the upgrade.
+[[fact]]
+source = "change"
+time = 300
+fields = { kind = "modified", category = "executables", path = "/usr/bin/ssh", name = "ssh", dir = "/usr/bin", changed = "size,mtime,sha256", verdict = "verified", package = "openssh", package_activity = "true" }
+
+[[fact]]
+source = "change"
+time = 300
+fields = { kind = "modified", category = "executables", path = "/usr/bin/sudo", name = "sudo", dir = "/usr/bin", changed = "size,mtime,sha256", mode = "4755", setid = "true", setid_before = "true", verdict = "verified", package = "sudo", package_activity = "true" }
+
+[[fact]]
+source = "change"
+time = 300
+fields = { kind = "added", category = "executables", path = "/usr/bin/geoclue-where-am-i", name = "geoclue-where-am-i", dir = "/usr/bin", verdict = "verified", package = "geoclue", package_activity = "true" }
+
+[[fact]]
+source = "change"
+time = 300
+fields = { kind = "added", category = "executables", path = "/usr/lib/polkit-1/polkit-agent-helper-1", name = "polkit-agent-helper-1", dir = "/usr/lib/polkit-1", mode = "4755", setid = "true", verdict = "verified", package = "polkit", package_activity = "true" }
+
+[[fact]]
+source = "change"
+time = 300
+fields = { kind = "added", category = "systemd_system", path = "/usr/lib/systemd/system/geoclue.service", name = "geoclue.service", dir = "/usr/lib/systemd/system", package_activity = "true" }
+
+[[fact]]
+source = "change"
+time = 300
+fields = { kind = "added", category = "autostart", path = "/etc/xdg/autostart/geoclue-demo-agent.desktop", name = "geoclue-demo-agent.desktop", dir = "/etc/xdg/autostart", package_activity = "true" }
+
+[[fact]]
+source = "change"
+time = 300
+fields = { kind = "modified", category = "sensitive_config", path = "/etc/passwd", name = "passwd", dir = "/etc", changed = "size,mtime,sha256", package_activity = "true" }
+
+[[fact]]
+source = "change"
+time = 300
+fields = { kind = "modified", category = "sensitive_config", path = "/etc/group", name = "group", dir = "/etc", changed = "size,mtime,sha256", package_activity = "true" }
+
+[[fact]]
+source = "change"
+time = 300
+fields = { kind = "modified", category = "sensitive_config", path = "/etc/shadow", name = "shadow", dir = "/etc", changed = "size,mtime,sha256", package_activity = "true" }
+
+[[fact]]
+source = "change"
+time = 300
+fields = { kind = "modified", category = "sensitive_config", path = "/etc/ssh/sshd_config", name = "sshd_config", dir = "/etc/ssh", changed = "mtime,sha256", package_activity = "true" }
+
+[[fact]]
+source = "baseline"
+time = 900
+subject = "user geoclue"
+fields = { kind = "added", inventory = "users", key = "geoclue", name = "geoclue", uid = "958", gid = "958", home = "/var/lib/geoclue", shell = "/usr/bin/nologin" }
+
+[[fact]]
+source = "baseline"
+time = 900
+subject = "package geoclue"
+fields = { kind = "added", inventory = "packages", key = "geoclue", name = "geoclue", manager = "pacman", version = "2.7.2-1" }

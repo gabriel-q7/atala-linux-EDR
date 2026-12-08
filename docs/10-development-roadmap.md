@@ -143,15 +143,48 @@ Still open: other desktops (GNOME, KDE, dunst, mako), a review of the
 diagnostics output by a second person, and notification volume over a day
 of use.
 
-## Phase 6 — Security and performance validation [Planned]
+## Phase 6 — Security and performance validation [Implemented]
 
-- Privilege review.
-- IPC security tests (peer credentials, oversize frames, malformed input).
-- Event loss tests under synthetic load.
-- Resource measurements against the targets in
-  [06-performance-requirements.md](06-performance-requirements.md).
-- Compatibility testing across distributions and kernels.
-- Detection quality evaluation on benign synthetic scenarios.
+See [ADR 0011](../adr/0011-security-performance-validation.md).
+
+- **Privilege review.**
+  - [04-security-model.md](04-security-model.md) §4.5.1 records what each
+    binary may do.
+  - `security-checks.sh` (`make test-security`, part of `make test`) fails
+    on unreviewed process spawning, signals, privilege changes, file writes,
+    network code, `unsafe`, or eBPF program types and helpers.
+- **IPC security tests** over real sockets:
+  - malformed messages mid-session, bad hellos, pseudo-random byte
+    streams, a stalled sensor;
+  - exact event accounting under a flood and at the storage cap.
+- **Event loss under synthetic load.**
+  - `test-sensor-vm.sh --mode storm` floods a KVM guest with execs, using
+    the default and the smallest buffers.
+  - `measure-ingest.sh` drives the collector with `atala-loadgen` (Rust)
+    at several rates.
+  - Every kernel record and every event is either delivered or counted as
+    dropped.
+- **Resource measurements** against
+  [06-performance-requirements.md](06-performance-requirements.md) (§6.4):
+  - idle sensor 0.17 % CPU and 18 MB; idle collector 0.05 % CPU and 7 MB;
+  - binaries 3.6 MB;
+  - the collector keeps up with 10,000 events/s without drops.
+- **Detection quality** on seven benign scenarios
+  ([07-detection-strategy.md](07-detection-strategy.md) §7.7):
+  - 26 known alerts, each with a reason;
+  - found and fixed a memfd-name evasion of `process.exec-from-memory`.
+- **Compatibility:** probe, run and storm modes pass on kernel 6.12 only.
+
+Validated: unit tests, automation tests, the security, quality and
+performance suites, and storm mode in a KVM guest (kernel 6.12.117).
+
+Still open:
+
+- the 30-minute idle protocol on a real desktop, with sensor and collector
+  together;
+- kernels 5.15, 6.1 and 6.6, and other distributions;
+- a coverage-guided fuzzer;
+- false-positive rates over days of use, and the curated atomics in a VM.
 
 ## Phase 7 — Stable personal deployment [Planned]
 

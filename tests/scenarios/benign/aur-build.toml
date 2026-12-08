@@ -1,0 +1,61 @@
+name = "aur-build"
+description = """
+Building a package from the Arch User Repository with an AUR helper, which
+builds in ~/.cache/<helper>/<package>/src: configure scripts and freshly
+built test programs run from a hidden directory in the home. The resulting
+package ships a service, installed within the hour."""
+
+[[known_alert]]
+rule = "process.exec-from-hidden-dir"
+subject = "/home/u/.cache/yay/foo-git/src/foo/configure"
+reason = "AUR helpers build under ~/.cache, which the rule does not exclude (malware hides there too)."
+
+[[known_alert]]
+rule = "process.exec-from-hidden-dir"
+subject = "/home/u/.cache/yay/foo-git/src/foo/build/foo-tests"
+reason = "Test programs built and run by the package's check() step."
+
+[[known_alert]]
+rule = "persistence.system-systemd-unit"
+subject = "/usr/lib/systemd/system/foo.service"
+reason = "The built package ships a unit (score 10 after package activity)."
+
+[[known_alert]]
+rule = "correlation.temp-exec-then-persistence"
+subject = "/home/u/.cache/yay/foo-git/src/foo/configure + /usr/lib/systemd/system/foo.service"
+reason = "Running a program from a hidden directory and then installing a unit is the execute-then-persist pattern. The correlation adds its bonus to the exec signal's score, so package activity does not lower it (score 55, medium)."
+
+[[known_alert]]
+rule = "correlation.temp-exec-then-persistence"
+subject = "/home/u/.cache/yay/foo-git/src/foo/build/foo-tests + /usr/lib/systemd/system/foo.service"
+reason = "Same pattern for the second program run from the build directory."
+
+[[fact]]
+source = "event"
+time = 0
+fields = { kind = "process_exec", session = "1", pid = "5000", ppid = "1301", uid = "1000", comm = "yay", path = "/usr/bin/yay", name = "yay", dir = "/usr/bin", parent_name = "bash", integrity = "verified", package = "yay" }
+
+[[fact]]
+source = "event"
+time = 5
+fields = { kind = "process_exec", session = "1", pid = "5010", ppid = "5000", uid = "1000", comm = "makepkg", path = "/usr/bin/makepkg", name = "makepkg", dir = "/usr/bin", parent_name = "yay", integrity = "verified", package = "pacman" }
+
+[[fact]]
+source = "event"
+time = 30
+fields = { kind = "process_exec", session = "1", pid = "5020", ppid = "5010", uid = "1000", comm = "configure", path = "/home/u/.cache/yay/foo-git/src/foo/configure", name = "configure", dir = "/home/u/.cache/yay/foo-git/src/foo", parent_name = "bash" }
+
+[[fact]]
+source = "event"
+time = 200
+fields = { kind = "process_exec", session = "1", pid = "5030", ppid = "5010", uid = "1000", comm = "foo-tests", path = "/home/u/.cache/yay/foo-git/src/foo/build/foo-tests", name = "foo-tests", dir = "/home/u/.cache/yay/foo-git/src/foo/build", parent_name = "make" }
+
+[[fact]]
+source = "change"
+time = 900
+fields = { kind = "added", category = "systemd_system", path = "/usr/lib/systemd/system/foo.service", name = "foo.service", dir = "/usr/lib/systemd/system", package_activity = "true" }
+
+[[fact]]
+source = "change"
+time = 900
+fields = { kind = "added", category = "executables", path = "/usr/bin/foo", name = "foo", dir = "/usr/bin", verdict = "verified", package = "foo-git", package_activity = "true" }

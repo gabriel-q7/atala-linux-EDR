@@ -299,6 +299,27 @@ test_vm_lifecycle() {
 # --- atala CLI (end to end, unprivileged, isolated state) -----------------------------
 ATALA_BIN=""
 
+test_security_checks() {
+  "${AUTO}/testing/security-checks.sh" >"${TMP}/sec.tap"
+  grep -qE '^1\.\.[0-9]+$' "${TMP}/sec.tap"
+  ! grep -q '^not ok' "${TMP}/sec.tap"
+}
+
+# A small queue forces collector drops; every event must still be stored or
+# counted, and the evidence must verify.
+test_ingest_accounts_every_event() {
+  local out="${TMP}/ingest"
+  cargo build --quiet --locked -p atala-loadgen --manifest-path "${ROOT}/Cargo.toml"
+  "${AUTO}/benchmarking/measure-ingest.sh" --atala "$(cat "${TMP}/atala-bin")" \
+    --loadgen "${ROOT}/target/debug/atala-loadgen" --events 3000 --rates 0,2000 --idle 1 \
+    --queue 64 --output-dir "${out}" >/dev/null
+  jq -e '.all_events_accounted == true and (.measured.rates | length == 2)
+         and (.measured.rates | all(.sent == 3000 and .unaccounted == 0))
+         and .measured.idle.duration_s == 1' "${out}/summary.json" >/dev/null
+  [[ "$(wc -l <"${out}/results.csv")" -eq 3 ]]
+  "${AUTO}/evidence/generate-manifest.sh" --verify "${out}" >/dev/null
+}
+
 test_cli_build() {
   ATALA_BIN_PATH="$("${AUTO}/development/build.sh" 2>/dev/null | tail -n 1)"
   [[ -x "${ATALA_BIN_PATH}" ]]
@@ -648,6 +669,7 @@ if have cargo; then
   else
     skip "atala events collect end-to-end" "python3 not installed"
   fi
+  t "measure-ingest.sh accounts for every synthetic event, drops included" test_ingest_accounts_every_event
   t "atala-sensor probe works unprivileged; run refuses without the eBPF object" test_sensor_probe_and_refusal
   t "atala uses exit 2 for usage errors" test_cli_usage_exit_codes
   t "atala inventory --json reports every source with explicit coverage" test_cli_inventory_json
@@ -659,6 +681,7 @@ if have cargo; then
 else
   skip "atala CLI end-to-end tests" "cargo not installed"
 fi
+t "security-checks.sh passes on the repository" test_security_checks
 t "check-repo.sh passes on the repository" test_check_repo
 t "lint.sh --shell-only passes" test_lint_shell_syntax
 printf '1..%d\n' "${n}"
