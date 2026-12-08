@@ -19,7 +19,7 @@ style with sections required by `check-repo.sh`:
 
 | ADR | Title | Status |
 |---|---|---|
-| [0001](0001-implementation-language.md) | Implementation language strategy | Provisional |
+| [0001](0001-implementation-language.md) | Implementation language strategy | Accepted |
 | [0002](0002-ebpf-framework.md) | eBPF framework | Provisional (Aya + Rust programs implemented; loaded on 6.12 only) |
 | [0003](0003-local-ipc.md) | Local IPC mechanism | Accepted for the sensor socket (Phase 2) |
 | [0004](0004-storage-engine.md) | Storage engine | Accepted (Phases 1–2) |

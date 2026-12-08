@@ -1,6 +1,7 @@
 # ADR 0001: Implementation language strategy
 
-- Status: **Provisional**
+- Status: **Accepted** (2026-12-07, after Phases 0–5). Rust-only is kept
+  for the remaining phases; see "Review after Phase 5" below.
 - Date: 2026-12-06
 - Deciders: project maintainer
 
@@ -89,3 +90,14 @@ when there is code for them (see [internal/README.md](../internal/README.md)).
 2. Measure idle RSS/CPU of a minimal Rust daemon + sensor with
    `measure-process.sh` and compare with the targets.
 3. Optional: a comparable cilium/ebpf spike if (1) reveals blockers.
+
+## Review after Phase 5
+
+Reviewed on 2026-12-07 by the project maintainer. The Go-only fallback was
+never triggered: the Aya sensor worked in Phase 2. Phases 0–5 are
+implemented in Rust, and the Phase 6–7 work (IPC fuzzing, load generators,
+resource measurement, packaging, systemd hardening) needs nothing Rust lacks.
+Decision: **Rust only for now**. The only Go use considered was a separate
+protocol client for IPC tests (Phase 6). It is not planned, and adding it
+would need its own ADR. Running Go-based tools such as `nfpm` adds no Go
+code and is not affected by this ADR.
