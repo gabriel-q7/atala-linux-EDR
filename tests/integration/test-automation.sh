@@ -344,6 +344,33 @@ test_cli_config_validate() {
   }
 }
 
+# config init writes a private copy of the example, never replaces a file
+# without --force; path and show report what is used.
+test_cli_config_init_path_show() {
+  local file="${TMP}/xdg-config/atala/atala.toml" rc=0
+  rm -rf -- "${TMP}/xdg-config"
+  atala config path | grep -q 'built-in defaults'
+  atala config init | grep -q 'mode 0600'
+  [[ "$(stat -c %a "${file}")" == "600" && "$(stat -c %a "${file%/*}")" == "700" ]]
+  cmp -s "${file}" "${ROOT}/configs/atala.example.toml"
+  atala config init >/dev/null 2>&1 || rc=$?
+  [[ "${rc}" -eq 1 ]] || {
+    echo "second init returned ${rc}"
+    return 1
+  }
+  printf '# mine\n' >"${file}"
+  atala config init --force >/dev/null
+  cmp -s "${file}" "${ROOT}/configs/atala.example.toml"
+  [[ -z "$(find "${file%/*}" -name '.*.new')" ]]
+  atala config path --json | jq -e --arg f "${file}" \
+    '.in_use == $f and (.searched | map(.scope) == ["user", "system"]) and .searched[0].exists' >/dev/null
+  atala config show --json | jq -e --arg f "${file}" '.source == $f and .config.collector.sensor_uid == 0' >/dev/null
+  # The shown configuration is itself a valid configuration file.
+  atala config show | sed '1,2d' >"${TMP}/shown.toml"
+  atala config validate --config "${TMP}/shown.toml" >/dev/null
+  rm -rf -- "${TMP}/xdg-config"
+}
+
 test_cli_status_and_health() {
   atala status | grep -q 'Monitoring:        INACTIVE'
   atala status --json | jq -e '.monitoring | startswith("INACTIVE")' >/dev/null
@@ -621,6 +648,55 @@ test_cli_rules_filters_diagnostics_notifications() {
 }
 
 # --- repository checks -------------------------------------------------------------------
+# Stage an installation, check modes and rewritten unit paths, keep a
+# modified sensor.env on reinstall, then uninstall everything else.
+test_installer_destdir_roundtrip() {
+  local stage="${TMP}/stage" bin
+  bin="$(dirname "$(cat "${TMP}/atala-bin")")"
+  "${ROOT}/deployments/install.sh" install --destdir "${stage}" --prefix /usr --bin-dir "${bin}" 2>/dev/null
+  [[ "$(stat -c %a "${stage}/usr/bin/atala")" == "755" && "$(stat -c %a "${stage}/usr/bin/atala-sensor")" == "755" ]]
+  [[ "$(stat -c %a "${stage}/usr/lib/systemd/system/atala-sensor@.service")" == "644" ]]
+  for u in atala-collector.service atala-reconcile.service atala-snapshot.service atala-snapshot.timer; do
+    [[ -f "${stage}/usr/lib/systemd/user/${u}" ]]
+  done
+  grep -q '^ExecStart=/usr/bin/atala events collect$' "${stage}/usr/lib/systemd/user/atala-collector.service"
+  [[ "$(wc -l <"${stage}/usr/share/atala/install-manifest")" -eq 11 ]]
+  echo 'ATALA_SENSOR_ARGS=--queue 4096' >"${stage}/etc/atala/sensor.env"
+  "${ROOT}/deployments/install.sh" install --destdir "${stage}" --prefix /usr/local --bin-dir "${bin}" 2>/dev/null
+  grep -q 'queue 4096' "${stage}/etc/atala/sensor.env"
+  grep -q '^ExecStart=/usr/local/bin/atala-sensor ' "${stage}/etc/systemd/system/atala-sensor@.service"
+  "${ROOT}/deployments/install.sh" status --destdir "${stage}" --prefix /usr >"${TMP}/status.txt"
+  grep -q 'present  /usr/bin/atala$' "${TMP}/status.txt"
+  "${ROOT}/deployments/install.sh" uninstall --destdir "${stage}" --prefix /usr 2>/dev/null
+  "${ROOT}/deployments/install.sh" uninstall --destdir "${stage}" --prefix /usr/local 2>/dev/null
+  [[ "$(find "${stage}" -type f)" == "${stage}/etc/atala/sensor.env" ]]
+}
+
+test_installer_dry_run_and_usage() {
+  local stage="${TMP}/stage-dry" rc
+  "${ROOT}/deployments/install.sh" install --dry-run --destdir "${stage}" --prefix /usr 2>"${TMP}/dry.log"
+  [[ ! -e "${stage}" ]]
+  grep -q '\[dry-run\] install -D -m 0755' "${TMP}/dry.log"
+  "${ROOT}/deployments/install.sh" --help >"${TMP}/install-help.txt"
+  grep -q 'uninstall' "${TMP}/install-help.txt"
+  for args in "" "install --prefix usr" "frobnicate" "install --purge-data" "uninstall --purge-data" \
+    "install uninstall" "install --user root"; do
+    rc=0
+    # shellcheck disable=SC2086 # split the argument words
+    "${ROOT}/deployments/install.sh" ${args} >/dev/null 2>&1 || rc=$?
+    [[ "${rc}" -eq 2 ]] || {
+      echo "install.sh ${args}: exit ${rc}, want 2"
+      return 1
+    }
+  done
+}
+
+test_check_units() {
+  "${AUTO}/testing/check-units.sh" --no-smoke >"${TMP}/units.tap"
+  grep -qE '^1\.\.[0-9]+$' "${TMP}/units.tap"
+  ! grep -q '^not ok' "${TMP}/units.tap"
+}
+
 test_check_repo() {
   "${AUTO}/development/check-repo.sh"
 }
@@ -663,6 +739,9 @@ fi
 if have cargo; then
   t "atala CLI builds" test_cli_build
   t "atala config validate accepts the example and rejects invalid privacy settings" test_cli_config_validate
+  t "atala config init writes a private example and never replaces a file without --force; path and show" test_cli_config_init_path_show
+  t "install.sh stages a complete installation, keeps sensor.env and uninstalls by manifest" test_installer_destdir_roundtrip
+  t "install.sh --dry-run changes nothing; invalid usage exits 2" test_installer_dry_run_and_usage
   t "atala status/health report inactive monitoring honestly" test_cli_status_and_health
   if have python3; then
     t "atala events collect stores synthetic sensor events, drop counters and escapes output" test_cli_events_collect_with_synthetic_sensor
@@ -682,6 +761,7 @@ else
   skip "atala CLI end-to-end tests" "cargo not installed"
 fi
 t "security-checks.sh passes on the repository" test_security_checks
+t "check-units.sh: units verify, exposure within thresholds, hardening policy holds" test_check_units
 t "check-repo.sh passes on the repository" test_check_repo
 t "lint.sh --shell-only passes" test_lint_shell_syntax
 printf '1..%d\n' "${n}"

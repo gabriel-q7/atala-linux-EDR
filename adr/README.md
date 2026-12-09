@@ -30,6 +30,7 @@ style with sections required by `check-repo.sh`:
 | [0009](0009-detection-engine.md) | Detection engine (Phase 4) | Accepted (Phase 4; synthetic fixtures and an end-to-end CLI test) |
 | [0010](0010-cli-inspection-notifications.md) | CLI inspection, rule management, diagnostics and notifications (Phase 5) | Accepted (Phase 5; fake bus, private bus on one Xfce host, end-to-end CLI test) |
 | [0011](0011-security-performance-validation.md) | Security and performance validation (Phase 6) | Accepted (Phase 6; one host, KVM guests on kernel 6.12) |
+| [0012](0012-per-user-deployment.md) | Per-user deployment with systemd (Phase 7) | Accepted (Phase 7; units verified and scored on systemd 262; sensor unit not yet started under systemd) |
 
 SQLite (ADR 0004) is implemented and tested in Phases 1–5, and the Unix
 socket transport (ADR 0003) in Phase 2. The Aya loader and Rust eBPF

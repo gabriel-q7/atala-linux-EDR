@@ -76,8 +76,15 @@ Storage: each user's own database at
 Root uses `/var/lib/atala`. Delete all stored data with
 `rm -r ~/.local/state/atala`. The collector socket lives in
 `$XDG_RUNTIME_DIR/atala/` (`0700`, socket `0600`) and is removed when the
-collector exits. In later phases retention will be enforced by `atalad` for
-the system-wide database.
+collector exits.
+
+**Several monitored users on one machine (Phase 7, ADR 0012).** The eBPF
+programs observe the whole system. Each `atala-sensor@<UID>` instance sends
+every event it sees to that user's collector, so a monitored user's
+database also holds process and network events of other users. Examples
+are executable paths, UIDs and destination addresses; command lines are
+never collected. On a shared machine, monitor only with the other users'
+knowledge, or monitor only the administrator's account.
 
 ## 9.5 Diagnostics and notifications [Implemented]
 

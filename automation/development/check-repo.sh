@@ -65,7 +65,8 @@ REQUIRED=(
   docs/01-project-overview.md docs/02-requirements.md docs/03-system-architecture.md
   docs/04-security-model.md docs/05-linux-compatibility.md docs/06-performance-requirements.md
   docs/07-detection-strategy.md docs/08-testing-strategy.md docs/09-privacy-policy.md
-  docs/10-development-roadmap.md
+  docs/10-development-roadmap.md docs/11-installation-and-operations.md
+  deployments/install.sh deployments/arch/PKGBUILD deployments/systemd/atala-sensor@.service
   adr/README.md adr/0001-implementation-language.md adr/0002-ebpf-framework.md
   adr/0003-local-ipc.md adr/0004-storage-engine.md
   cmd/atala/Cargo.toml cmd/atala/src/main.rs internal/Cargo.toml internal/src/lib.rs

@@ -1,0 +1,70 @@
+# Atala eBPF sensor for one user's collector. The instance is the user's
+# numeric ID: `systemctl enable --now atala-sensor@1000.service`.
+#
+# The sensor starts as root with only the capabilities below, loads and
+# attaches its tracepoint programs, connects to the collector socket in the
+# user's runtime directory (checking the peer's UID), then drops to `nobody`
+# with no capabilities and no_new_privs. It observes; it never blocks,
+# kills or changes anything. See docs/04-security-model.md §4.5.1.
+#
+# /usr/bin/atala-sensor is rewritten to the installed path by install.sh.
+
+[Unit]
+Description=Atala eBPF sensor for the collector of user %i
+Documentation=file:///usr/share/doc/atala/operations.md
+# The collector runs in the user's systemd instance and creates the socket.
+After=user@%i.service
+PartOf=user@%i.service
+# Restarts are spaced by RestartSec=; never give up.
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+EnvironmentFile=-/etc/atala/sensor.env
+ExecStart=/usr/bin/atala-sensor run --socket /run/user/%i/atala/sensor.sock --collector-uid %i $ATALA_SENSOR_ARGS
+# The collector may start later or restart: keep trying, backing off.
+Restart=always
+RestartSec=5
+RestartSteps=6
+RestartMaxDelaySec=2min
+# Kernels before 5.11 charge BPF maps to RLIMIT_MEMLOCK.
+LimitMEMLOCK=infinity
+
+# --- privileges ---------------------------------------------------------------
+# CAP_BPF + CAP_PERFMON load and attach the programs; CAP_DAC_OVERRIDE reaches
+# the socket in the user's 0700 runtime directory; CAP_SETUID/CAP_SETGID drop
+# to nobody. Every capability is gone after the drop.
+User=root
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID
+AmbientCapabilities=
+NoNewPrivileges=yes
+
+# --- filesystem ---------------------------------------------------------------
+ProtectSystem=strict
+# Read-only still allows connecting to the socket under /run/user.
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+UMask=0077
+
+# --- network and kernel interfaces ---------------------------------------------
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service bpf perf_event_open
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=user@%i.service

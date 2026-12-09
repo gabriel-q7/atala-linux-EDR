@@ -1,0 +1,54 @@
+# Arch Linux / Manjaro package for Atala, built from this checkout.
+#
+#   cd deployments/arch && makepkg -si
+#
+# Rust, nightly with rust-src and bpf-linker are needed to build the sensor's
+# eBPF object (sensor/README.md). When they come from rustup and
+# `cargo install` rather than pacman, build with `makepkg -si --nodeps`
+# (sqlite and systemd must still be installed). The package installs under
+# /usr and enables nothing; see the message after installation.
+
+pkgname=atala
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Lightweight personal endpoint detection and response for Linux (observation only)'
+arch=('x86_64')
+url='https://github.com/gabriel-q7/atala-linux-EDR'
+license=('Apache-2.0')
+depends=('gcc-libs' 'glibc' 'sqlite' 'systemd')
+makedepends=('rustup' 'bpf-linker')
+backup=('etc/atala/sensor.env')
+install=atala.install
+options=('!lto' '!debug')
+
+# The checkout this PKGBUILD lives in (deployments/arch -> repository root).
+_root="$(realpath "${startdir}/../..")"
+
+prepare() {
+  cd "${_root}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/^host: //p')"
+}
+
+build() {
+  cd "${_root}"
+  export RUSTUP_TOOLCHAIN=stable
+  # The eBPF object (nightly) embedded into atala-sensor (release).
+  automation/development/build-sensor.sh --release
+  cargo build --frozen --release -p atala
+}
+
+check() {
+  cd "${_root}"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen -p atala-core -p atala
+  target/release/atala-sensor version | grep -q 'eBPF object: embedded'
+}
+
+package() {
+  "${_root}/deployments/install.sh" install --destdir "${pkgdir}" --prefix /usr \
+    --bin-dir "${_root}/target/release" --no-enable
+  # pacman tracks the package's files; install.sh's manifest is for source installs.
+  rm -f "${pkgdir}/usr/share/atala/install-manifest"
+  rmdir "${pkgdir}/usr/share/atala"
+}

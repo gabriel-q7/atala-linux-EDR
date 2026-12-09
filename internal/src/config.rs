@@ -16,6 +16,10 @@ const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 /// System-wide configuration path.
 pub const SYSTEM_CONFIG: &str = "/etc/atala/atala.toml";
 
+/// The documented example configuration (`configs/atala.example.toml`).
+/// Every setting is at its default; `atala config init` writes it.
+pub const EXAMPLE_CONFIG: &str = include_str!("../../configs/atala.example.toml");
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum LogLevel {
@@ -327,6 +331,12 @@ impl Config {
     /// Parse TOML text. Unknown keys and wrong types are errors.
     pub fn from_toml(text: &str) -> Result<Self, String> {
         toml::from_str(text).map_err(|e| e.to_string())
+    }
+
+    /// The configuration as TOML, every setting spelled out.
+    pub fn to_toml(&self) -> String {
+        // Serializing plain structs of strings and numbers cannot fail.
+        toml::to_string(self).unwrap_or_default()
     }
 
     /// Validate values. Returns every problem found, not only the first.
@@ -699,6 +709,17 @@ pub fn load_file(path: &Path) -> Result<Config, ConfigError> {
     Ok(config)
 }
 
+/// Where configuration is looked for, in order: the per-user file (when a
+/// home or XDG directory is known), then the system file.
+pub fn search_paths(paths: &HostPaths) -> Vec<ConfigSource> {
+    let mut out = Vec::new();
+    if let Some(p) = user_config_path(paths) {
+        out.push(ConfigSource::User(p));
+    }
+    out.push(ConfigSource::System(paths.path(SYSTEM_CONFIG)));
+    out
+}
+
 /// Load configuration: `explicit`, else the per-user file, else the system
 /// file, else built-in defaults. The first file that exists is used; it is
 /// an error if that file is unreadable or invalid.
@@ -735,7 +756,7 @@ mod tests {
     use super::*;
     use crate::testutil::TempDir;
 
-    const EXAMPLE: &str = include_str!("../../configs/atala.example.toml");
+    const EXAMPLE: &str = EXAMPLE_CONFIG;
 
     #[test]
     fn defaults_are_valid() {
@@ -753,6 +774,30 @@ mod tests {
     fn example_config_matches_built_in_defaults() {
         // The example documents the defaults; keep them identical.
         assert_eq!(Config::from_toml(EXAMPLE).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn to_toml_round_trips() {
+        let mut c = Config::default();
+        c.collector.sensor_uid = 4242;
+        let text = c.to_toml();
+        assert_eq!(Config::from_toml(&text).unwrap(), c);
+    }
+
+    #[test]
+    fn search_paths_list_user_then_system() {
+        let tmp = TempDir::new("config-search");
+        let paths = HostPaths::fixture(tmp.path(), Some("/home/u"));
+        let found = search_paths(&paths);
+        assert_eq!(found.len(), 2);
+        assert!(
+            matches!(&found[0], ConfigSource::User(p) if p.ends_with("home/u/.config/atala/atala.toml"))
+        );
+        assert!(
+            matches!(&found[1], ConfigSource::System(p) if p.ends_with("etc/atala/atala.toml"))
+        );
+        let none = HostPaths::fixture(tmp.path(), None);
+        assert_eq!(search_paths(&none).len(), 1);
     }
 
     #[test]

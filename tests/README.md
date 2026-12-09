@@ -28,7 +28,7 @@ Directories marked [Planned] are created with their first test.
 ```bash
 make test             # unit + automation + static security checks, evidence in results/tests/
 make test-quick       # no evidence
-make test-security    # static checks + IPC security tests
+make test-security    # static checks + IPC security tests + systemd unit checks
 make test-quality     # rule fixtures + benign scenarios
 make test-performance # short ingest benchmark
 tests/integration/test-automation.sh   # TAP directly

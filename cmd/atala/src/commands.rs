@@ -66,6 +66,9 @@ pub fn run(inv: &Invocation, paths: &HostPaths) -> Outcome {
         Command::Status => status(inv, paths),
         Command::Health => health_cmd(inv, paths),
         Command::ConfigValidate => config_validate(inv, paths),
+        Command::ConfigInit { force } => config_init(inv, paths, *force),
+        Command::ConfigPath => config_path(inv, paths),
+        Command::ConfigShow => with_config(inv, paths, |c| config_show(inv, c)),
         Command::Inventory { sources } => {
             with_config(inv, paths, |c| inventory_cmd(inv, paths, c, sources))
         }
@@ -423,6 +426,169 @@ fn config_validate(inv: &Invocation, paths: &HostPaths) -> Outcome {
             Outcome::fail(exit::FAILURE, e)
         }
     }
+}
+
+// --- config init / path / show ------------------------------------------------------
+
+/// The file `config init` writes: `--config PATH`, else the per-user file.
+fn config_target(inv: &Invocation, paths: &HostPaths) -> Option<std::path::PathBuf> {
+    inv.config
+        .clone()
+        .or_else(|| config::user_config_path(paths))
+}
+
+/// Write the documented example (every setting at its default) with mode
+/// 0600 in a 0700 directory. An existing file is kept unless `force`; then
+/// it is replaced atomically, so a failed write never leaves half a file.
+fn config_init(inv: &Invocation, paths: &HostPaths, force: bool) -> Outcome {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+    let Some(target) = config_target(inv, paths) else {
+        return Outcome::fail(
+            exit::FAILURE,
+            "home directory unknown; give the file with --config PATH",
+        );
+    };
+    let shown = sanitize(&target.display().to_string());
+    if target.symlink_metadata().is_ok() && !force {
+        return Outcome::fail(
+            exit::FAILURE,
+            format!("{shown} already exists; keep it, or replace it with --force"),
+        );
+    }
+    let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) else {
+        return Outcome::fail(exit::FAILURE, format!("{shown}: no parent directory"));
+    };
+    if let Err(e) = std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+    {
+        return Outcome::fail(exit::FAILURE, format!("{}: {e}", dir.display()));
+    }
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temp = dir.join(format!(".{name}.{}.new", std::process::id()));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temp)
+        .and_then(|mut f| {
+            f.write_all(config::EXAMPLE_CONFIG.as_bytes())?;
+            f.sync_all()
+        });
+    let placed = written.and_then(|()| {
+        if force {
+            std::fs::rename(&temp, &target)
+        } else {
+            // Refuses to replace a file created meanwhile.
+            std::fs::hard_link(&temp, &target).and_then(|()| std::fs::remove_file(&temp))
+        }
+    });
+    if let Err(e) = placed {
+        let _ = std::fs::remove_file(&temp);
+        return Outcome::fail(exit::FAILURE, format!("{shown}: {e}"));
+    }
+    Outcome::ok(format!(
+        "Wrote {shown} (mode 0600): every setting at its default.\n\
+         Edit it, then check it with: atala config validate\n"
+    ))
+}
+
+#[derive(Serialize)]
+struct ConfigPathJson {
+    searched: Vec<ConfigPlace>,
+    in_use: String,
+}
+
+#[derive(Serialize)]
+struct ConfigPlace {
+    scope: &'static str,
+    path: String,
+    exists: bool,
+}
+
+/// Where configuration is looked for and which file the next command uses.
+/// The file is not parsed: `config validate` checks it.
+fn config_path(inv: &Invocation, paths: &HostPaths) -> Outcome {
+    let mut places = Vec::new();
+    if let Some(p) = &inv.config {
+        places.push(("--config", p.clone()));
+    }
+    for source in config::search_paths(paths) {
+        match source {
+            config::ConfigSource::User(p) => places.push(("user", p)),
+            config::ConfigSource::System(p) => places.push(("system", p)),
+            _ => {}
+        }
+    }
+    let places: Vec<ConfigPlace> = places
+        .into_iter()
+        .map(|(scope, p)| ConfigPlace {
+            scope,
+            exists: p.exists(),
+            path: if scope == "system" {
+                paths.host_display(&p)
+            } else {
+                p.display().to_string()
+            },
+        })
+        .collect();
+    // `--config` is used whether or not it exists (a missing one is an error).
+    let in_use = places
+        .iter()
+        .find(|p| p.exists || p.scope == "--config")
+        .map(|p| p.path.clone())
+        .unwrap_or_else(|| "built-in defaults (no configuration file found)".into());
+    if inv.json {
+        return to_json(&ConfigPathJson {
+            searched: places,
+            in_use,
+        });
+    }
+    let rows: Vec<Vec<String>> = places
+        .iter()
+        .enumerate()
+        .map(|(i, p)| {
+            vec![
+                (i + 1).to_string(),
+                p.scope.to_owned(),
+                sanitize(&p.path),
+                if p.exists { "present" } else { "missing" }.to_owned(),
+            ]
+        })
+        .collect();
+    Outcome::ok(format!(
+        "Configuration is looked for in this order; the first file present is used.\n{}\nIn use: {}\n",
+        table(&["#", "SCOPE", "PATH", "STATE"], &rows),
+        sanitize(&in_use)
+    ))
+}
+
+#[derive(Serialize)]
+struct ConfigShowJson<'a> {
+    source: String,
+    config: &'a config::Config,
+}
+
+/// The effective configuration, every setting spelled out (defaults filled
+/// in), so a reader sees what applies without knowing the defaults.
+fn config_show(inv: &Invocation, c: &LoadedConfig) -> Outcome {
+    if inv.json {
+        return to_json(&ConfigShowJson {
+            source: c.source.to_string(),
+            config: &c.config,
+        });
+    }
+    Outcome::ok(format!(
+        "# Effective configuration from: {}\n\n{}",
+        sanitize(&c.source.to_string()),
+        c.config.to_toml()
+    ))
 }
 
 // --- inventory --------------------------------------------------------------------

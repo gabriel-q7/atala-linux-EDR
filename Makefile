@@ -90,7 +90,7 @@ test-sensor-e2e: ## Sensor -> collector -> detect in a KVM guest (needs make sen
 
 ##@ Tests and evidence
 .PHONY: test test-unit test-automation test-quick test-security test-quality test-performance test-integration
-.PHONY: diagnostics benchmark benchmark-ingest report summary
+.PHONY: check-units diagnostics benchmark benchmark-ingest report summary
 test: ## Run all suites and write evidence under results/tests/
 	@$(AUTO)/testing/run-tests.sh --suite all
 
@@ -103,7 +103,7 @@ test-automation: ## Automation behaviour tests with evidence
 test-quick: ## All suites without writing evidence
 	@$(AUTO)/testing/run-tests.sh --suite all --no-evidence
 
-test-security: ## Static privilege checks and IPC security tests, with evidence
+test-security: ## Static privilege checks, IPC security tests and systemd unit checks, with evidence
 	@$(AUTO)/testing/run-tests.sh --suite security
 
 test-quality: ## Rule fixtures and benign-scenario false-positive corpus, with evidence
@@ -114,6 +114,9 @@ test-performance: ## Short collector ingest benchmark (event accounting), with e
 
 test-integration: ## Whole pipeline in a KVM guest, with evidence (skips without KVM/eBPF object)
 	@$(AUTO)/testing/run-tests.sh --suite integration
+
+check-units: ## Verify the systemd units, score their exposure, run user units hardened
+	@$(AUTO)/testing/check-units.sh
 
 diagnostics: ## Collect kernel/eBPF diagnostics under results/diagnostics/
 	@$(AUTO)/evidence/collect-diagnostics.sh
@@ -131,6 +134,14 @@ report: ## Render report.md for one evidence dir: make report EVIDENCE=<dir>
 
 summary: ## Aggregate all evidence into reports/generated/summary.md
 	@$(AUTO)/reporting/aggregate-results.sh --output reports/generated/summary.md
+
+##@ Installation (Phase 7)
+.PHONY: install-dry-run package-arch
+install-dry-run: ## Show what deployments/install.sh would install (changes nothing)
+	@deployments/install.sh install --dry-run --no-enable
+
+package-arch: ## Build the Arch/Manjaro package from this checkout (makepkg; needs nightly + bpf-linker)
+	@cd deployments/arch && makepkg -f --nodeps
 
 ##@ Aggregates
 .PHONY: check check-strict clean

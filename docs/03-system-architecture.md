@@ -1,9 +1,9 @@
 # 3. System Architecture
 
-> **Everything in this document except Section 3.6 is [Proposed].** It is the
-> intended design, recorded so that Phase 1+ work has a direction. It will be
-> revised when prototypes produce evidence. Decisions are tracked in
-> [ADRs](../adr/README.md).
+> Sections 3.1 and 3.2 describe the deployment as implemented in Phase 7
+> (ADR 0012). The rest, except Section 3.6, is the **[Proposed]** design
+> recorded before the prototypes, kept for direction. Section 3.6 records
+> what is implemented. Decisions are tracked in [ADRs](../adr/README.md).
 
 ## 3.1 Overview
 
@@ -14,42 +14,47 @@
   │  └── ring buffer (bounded, per-CPU fallback)  │
   └───────────────┬──────────────────────────────┘
                   │ read-only observations
-  ┌───────────────▼──────────────┐  privileged: CAP_BPF, CAP_PERFMON
-  │ atala-sensor                 │  - loads/attaches BPF programs
-  │  - capability discovery      │  - no storage, no rules, no network
-  │  - minimal decoding          │
-  │  - bounded queue + drop count│
+  ┌───────────────▼──────────────┐  atala-sensor@<UID>.service (system):
+  │ atala-sensor                 │  root with CAP_BPF, CAP_PERFMON,
+  │  - capability discovery      │  CAP_DAC_OVERRIDE, CAP_SETUID/GID; then
+  │  - minimal decoding          │  nobody with no capabilities
+  │  - bounded queue + drop count│  - no storage, no rules, no network
   └───────────────┬──────────────┘
-                  │ Unix domain socket (peer creds checked, size-limited)
-  ┌───────────────▼──────────────┐  unprivileged system user "atala"
-  │ atalad                       │
-  │  - inventory collector       │
-  │  - normalizer                │
-  │  - detection engine          │
-  │  - storage (SQLite)          │
-  │  - alert generation          │
+                  │ /run/user/<UID>/atala/sensor.sock
+                  │ (0600 in 0700; peer creds checked both ways)
+  ┌───────────────▼──────────────┐  the user, in the user's systemd:
+  │ atala events collect         │  atala-collector.service
+  │  - normalizer, batching      │
+  │  - storage (SQLite, ~/.local)│
+  ├──────────────────────────────┤
+  │ atala reconcile --watch      │  atala-reconcile.service
+  │  - persistence, integrity    │
+  │  - detection, alerts         │
+  ├──────────────────────────────┤
+  │ atala inventory snapshot     │  atala-snapshot.timer (daily)
   └───────────────┬──────────────┘
-                  │ Unix domain socket (group-restricted)
-  ┌───────────────▼──────────────┐  invoking user
+                  │ the user's own database
+  ┌───────────────▼──────────────┐  the same user
   │ atala (CLI)                  │
   └──────────────────────────────┘
 ```
 
-Three binaries, two long-running processes. This is the minimum that allows
-privilege separation; it is not a microservice architecture.
+Two binaries. Per monitored user, one privileged process (the sensor, only
+until it drops privileges) and unprivileged user processes. There is no
+system daemon and no CLI socket: the CLI reads the user's own database. The
+earlier plan for a system daemon, `atalad`, running as user `atala`, was
+withdrawn in ADR 0012.
 
 ## 3.2 Components
 
 | Component | Responsibility | Privileges | Phase |
 |---|---|---|---|
-| `atala-sensor` | Load and attach eBPF programs, read the ring buffer, apply minimal decoding, forward events, count drops. | `CAP_BPF` + `CAP_PERFMON` (kernel ≥ 5.8); `CAP_SYS_ADMIN` only where older kernels require it. | 2 |
-| `atalad` | Inventory, normalization, detection, storage, alerting, CLI API. | Unprivileged dedicated user; read access to `/proc` and selected files. | 1 (inventory), 2–4 |
-| `atala` | User-facing CLI. Talks to `atalad`; never to the sensor. | Invoking user, member of group `atala`. | 0 (stub), 1+ |
-| Rules | Declarative files evaluated by `atalad`. | Data only; never executed. | 4 |
-| Storage | SQLite database owned by the `atala` user. | File permissions `0600`. | 1 |
-
-In Phase 1 there is no sensor: `atalad` (or the CLI directly, if a daemon is
-not yet justified) performs read-only inventory without elevated privileges.
+| `atala-sensor` | Load and attach eBPF programs, read the ring buffer, apply minimal decoding, forward events, count drops. | Root with 5 capabilities until connected, then `nobody` with none (docs/04 §4.5.1). | 2 |
+| `atala events collect` | Receive, normalize, batch and store events; count drops. | The monitored user. | 2 |
+| `atala reconcile`, `detect`, `inventory` | Inventory, persistence and integrity scans, detection, alerts. | The monitored user; read access to `/proc` and selected files. | 1, 3, 4 |
+| `atala` | User-facing CLI over the user's own database; never talks to the sensor. | Invoking user. | 0 (stub), 1+ |
+| Rules | Declarative files embedded in the binary. | Data only; never executed. | 4 |
+| Storage | SQLite database in `~/.local/state/atala/`. | Directory `0700`, file `0600`. | 1 |
 
 ## 3.3 Data flow and backpressure
 
@@ -133,7 +138,11 @@ to Rust crates and modules is described in
 - Inventory and reconciliation (`atala reconcile`, ADR 0008) run on
   demand; `atala reconcile --watch` repeats it in the foreground. Runtime events are recorded while
   `atala events collect` (user) and `atala-sensor run` (root, then
-  `nobody`) both run (ADR 0006). There is still no `atalad`.
+  `nobody`) both run (ADR 0006). Phase 7 (ADR 0012) runs them as systemd
+  units: `atala-sensor@<UID>.service` in the system manager, and the
+  collector, `reconcile --watch` and a daily snapshot timer in the user's
+  manager. The planned `atalad` daemon is withdrawn; each user's data stays
+  in that user's home (docs/11).
 - Detection (`atala detect`, ADR 0009) evaluates stored events, changes
   and the newest snapshot against the baseline since its last run, and
   runs after every `atala reconcile`. It reads from storage only, so
@@ -149,7 +158,8 @@ to Rust crates and modules is described in
 
 ## 3.7 Open questions
 
-- When `atalad` is introduced (Phases 1–2 use the CLI, ADR 0005, ADR 0006).
+- Whether a system daemon (`atalad`) is ever needed. ADR 0012 deploys per user
+  instead.
 - Whether JSON frames on the sensor socket are fast enough (ADR 0006).
 - Whether file-change events (fanotify or eBPF) are added to the periodic
   reconciliation of Phase 3 (ADR 0008), given privilege and portability

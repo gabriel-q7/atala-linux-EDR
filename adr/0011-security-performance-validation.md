@@ -169,5 +169,6 @@ Detection quality:
 3. A coverage-guided fuzzer for the frame decoder.
 4. False-positive rates over days of normal use, and the curated Atomic Red
    Team atomics in a VM (ADR 0007).
-5. Privilege review of `atalad` and the systemd units when they exist
-   (Phase 7).
+5. Privilege review of the systemd units (Phase 7): done in docs/04
+   §4.5.2 ([ADR 0012](0012-per-user-deployment.md)); `atalad` was
+   withdrawn.

@@ -1,28 +1,39 @@
 # deployments/
 
-Deployment material. Nothing here is installable yet.
+Deployment material (Phase 7, [ADR 0012](../adr/0012-per-user-deployment.md)).
+Operations guide: [docs/11-installation-and-operations.md](../docs/11-installation-and-operations.md).
 
-## systemd [Planned, Phase 7]
+| Path | What |
+|---|---|
+| [install.sh](install.sh) | `install`, `uninstall`, `status`; `--prefix`, `--destdir`, `--dry-run`, `--no-enable`, `--purge-data --yes` |
+| [systemd/atala-sensor@.service](systemd/atala-sensor@.service) | System unit; instance = the monitored user's UID |
+| [systemd/user/](systemd/user/) | `atala-collector.service`, `atala-reconcile.service`, `atala-snapshot.service` + `.timer` |
+| [arch/PKGBUILD](arch/PKGBUILD) | Arch/Manjaro package built from this checkout (`make package-arch`) |
 
-No unit files are shipped yet because there is no daemon or sensor binary.
-When they exist, `deployments/systemd/` will contain `atalad.service` and
-`atala-sensor.service` with at least:
+## systemd [Implemented]
 
-| Directive | atalad | atala-sensor |
+The sensor runs as root with a reduced capability set until it has attached
+and connected. Then it drops to `nobody`. The collector, reconcile and
+snapshot run as the user in the user's systemd instance. The unit files list
+each directive with its reason.
+[docs/04 §4.5.2](../docs/04-security-model.md#452-deployment-privileges-phase-7-implemented)
+reviews them.
+
+| Directive | atala-sensor@.service | user units |
 |---|---|---|
-| `User=` | `atala` | dedicated sensor account (or root with reduced capabilities) |
-| `CapabilityBoundingSet=` / `AmbientCapabilities=` | empty | `CAP_BPF CAP_PERFMON` (more only where a kernel requires it) |
+| `User=` | root, then `nobody` (dropped by the sensor) | the user (user manager) |
+| `CapabilityBoundingSet=` | `CAP_BPF CAP_PERFMON CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID` | n/a (unprivileged) |
 | `NoNewPrivileges=` | yes | yes |
-| `ProtectSystem=` | strict | strict |
-| `ProtectHome=` | read-only (inventory of user persistence) | yes |
-| `PrivateNetwork=` | no (needs socket inventory via `/proc/net`) | yes |
-| `RestrictAddressFamilies=` | `AF_UNIX AF_NETLINK` | `AF_UNIX` |
-| `StateDirectory=` / `RuntimeDirectory=` | `atala` | — / `atala` |
-| `MemoryDenyWriteExecute=`, `LockPersonality=`, `RestrictNamespaces=` | yes | yes |
-| `SystemCallFilter=` | `@system-service` | `@system-service bpf perf_event_open` |
+| `ProtectSystem=` / `ProtectHome=` | strict / read-only | not available in a user manager |
+| `PrivateNetwork=` / `RestrictAddressFamilies=` | yes / `AF_UNIX` | no / `AF_UNIX` |
+| `SystemCallFilter=` | `@system-service bpf perf_event_open` | `@system-service` |
+| `MemoryDenyWriteExecute=`, `LockPersonality=`, `RestrictNamespaces=`, `RestrictRealtime=` | yes | yes |
+| `UMask=` | 0077 | 0077 |
+| Exposure (systemd 262) | 1.8 OK | 5.9 MEDIUM |
 
-Each directive will be validated with `systemd-analyze security` and the
-result stored as evidence.
+`make check-units` verifies the units, scores them and runs the user units'
+commands under the same hardening in transient units. The sensor unit has
+not yet been started under systemd; ADR 0012 lists this as open.
 
 ## virtualization [Implemented: tooling]
 

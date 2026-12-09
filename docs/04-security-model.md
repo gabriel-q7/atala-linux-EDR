@@ -31,21 +31,19 @@
 | Crafted data in events (file names, process names) | Control characters, very long strings, fake paths | Treated as untrusted data: length-limited, escaped on display, never executed |
 | Remote network attacker | — | No network-facing API exists or is planned |
 
-## 4.4 Privilege separation [Proposed]
+## 4.4 Privilege separation [Implemented, Phase 7]
+
+Per-user deployment ([ADR 0012](../adr/0012-per-user-deployment.md)). The
+planned system daemon `atalad` and its `atala` group were withdrawn.
 
 | Component | Runs as | Capabilities | Can access |
 |---|---|---|---|
-| `atala-sensor` | root-started, capabilities reduced at start, or a systemd unit with `AmbientCapabilities=` | `CAP_BPF`, `CAP_PERFMON` (Linux ≥ 5.8). `CAP_SYS_ADMIN` only on kernels without `CAP_BPF`, documented per kernel. `CAP_SYS_RESOURCE` only if memlock limits require it (kernels < 5.11). | BPF syscalls, its socket. No database, no rules, no network. |
-| `atalad` | dedicated system user `atala` | none | `/proc` (subject to `hidepid`), configured read-only paths, its database and sockets |
-| `atala` CLI | invoking user in group `atala` | none | `atalad`'s CLI socket only |
+| `atala-sensor@<UID>.service` | root until connected and attached, then `nobody` | bounding set `CAP_BPF CAP_PERFMON CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID`; none after the drop. Kernels without `CAP_BPF` (< 5.8) are not supported by the unit | BPF syscalls, the collector socket of user `<UID>`. No database, no rules, no network (`PrivateNetwork=`) |
+| `atala-collector`, `atala-reconcile`, `atala-snapshot` (user units) | the monitored user | none | `/proc` (subject to `hidepid`), read-only inventory paths, the user's own database and runtime directory |
+| `atala` CLI | invoking user | none | the invoking user's own database |
 
-Planned systemd hardening for both services: `NoNewPrivileges=yes`,
-`ProtectSystem=strict`, `ProtectHome=read-only` (where inventory needs it)
-or `yes`, `PrivateTmp=yes`, `PrivateNetwork=yes` for the sensor,
-`RestrictAddressFamilies=AF_UNIX`, `SystemCallFilter=@system-service bpf`,
-`CapabilityBoundingSet=` limited to the list above, `MemoryDenyWriteExecute=yes`,
-`LockPersonality=yes`, `RestrictNamespaces=yes`. See
-[deployments/README.md](../deployments/README.md).
+The unit files in [deployments/systemd/](../deployments/systemd/) list the
+exact hardening; §4.5.2 summarizes it.
 
 ## 4.5 Permitted privileged operations
 
@@ -53,7 +51,8 @@ or `yes`, `PrivateTmp=yes`, `PrivateNetwork=yes` for the sensor,
 |---|---|---|---|
 | Load and attach observational eBPF programs | sensor | Runtime visibility of exec/exit/network | Phase 2 [Implemented] |
 | Read BPF maps and ring buffers | sensor | Receive events and drop counters | Phase 2 [Implemented] |
-| Create `/run/atala/` sockets | systemd (`RuntimeDirectory=`) | IPC | [Planned] |
+| Create the collector socket in `/run/user/<UID>/atala/` | the collector, as the user | IPC | Phase 2 [Implemented] |
+| Start the sensor as root with a reduced bounding set | systemd (`atala-sensor@.service`) | Load programs, reach the user's socket, drop privileges | Phase 7 [Implemented] |
 
 Everything else is forbidden: no process signals, no file writes outside
 Atala's own state directories, no permission changes, no firewall, account
@@ -154,7 +153,8 @@ Design and rationale: [ADR 0006](../adr/0006-sensor-design.md).
   the lineage table are fixed; when full, data is dropped and counted.
 - **Root follows a user-chosen path** when the sensor connects to the
   collector socket. The peer-UID check limits the effect to "connect and
-  close"; a system deployment (Phase 7) moves the socket to `/run/atala`.
+  close". The Phase 7 unit fixes the path to `/run/user/<UID>/atala/`, but
+  that user controls the directory's contents (§4.5.2).
 
 ## 4.5.1 Privilege review (Phase 6) [Implemented]
 
@@ -188,8 +188,8 @@ Findings:
 
 - **Root follows a user-chosen socket path** (already listed in 4.5): the
   sensor connects before it drops privileges. The peer-UID check limits the
-  effect to connect and close. Fixed in Phase 7 by a system socket in
-  `/run/atala`.
+  effect to connect and close. Phase 7 fixes the path in the unit file
+  (§4.5.2); the user still controls the directory.
 - **What the sensor parses while privileged:**
   - tracefs format files, which the kernel generates; the parser is bounded
     and unit-tested;
@@ -218,8 +218,51 @@ Findings:
   by `process.exec-from-memory` (see
   [07-detection-strategy.md](07-detection-strategy.md#77-evaluation)).
 
-Not reviewed: the eBPF programs' behaviour on kernels other than 6.12, and a
-system-wide deployment (Phase 7).
+Not reviewed: the eBPF programs' behaviour on kernels other than 6.12. The
+Phase 7 deployment is reviewed in §4.5.2.
+
+## 4.5.2 Deployment privileges (Phase 7) [Implemented]
+
+Design: [ADR 0012](../adr/0012-per-user-deployment.md). Reviewed on
+2026-12-09 against `deployments/`. `automation/testing/check-units.sh` keeps
+it true.
+
+| Unit | Hardening | Exposure (`systemd-analyze security`, systemd 262) |
+|---|---|---|
+| `atala-sensor@.service` | `CapabilityBoundingSet=` the five capabilities above, `AmbientCapabilities=` empty, `NoNewPrivileges=`, `ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp=`, `PrivateDevices=`, `PrivateNetwork=`, `IPAddressDeny=any`, `RestrictAddressFamilies=AF_UNIX`, the `ProtectKernel*`, `ProtectControlGroups=`, `ProtectClock=` and `ProtectHostname=` directives, `RestrictNamespaces=`, `LockPersonality=`, `MemoryDenyWriteExecute=`, `RestrictRealtime=`, `RestrictSUIDSGID=`, `SystemCallArchitectures=native`, `SystemCallFilter=@system-service bpf perf_event_open`, `UMask=0077` | 1.8 OK |
+| user units | `NoNewPrivileges=`, `RestrictAddressFamilies=AF_UNIX`, `RestrictNamespaces=`, `LockPersonality=`, `MemoryDenyWriteExecute=`, `RestrictRealtime=`, `SystemCallArchitectures=native`, `SystemCallFilter=@system-service`, `UMask=0077` | 5.9 MEDIUM: a user manager cannot create mount namespaces |
+
+`check-units.sh` fails when any of these happens:
+
+- the sensor's capability set changes;
+- the sensor gains a network or ambient capabilities;
+- a unit loses `NoNewPrivileges=`, its system call filter or its umask;
+- an exposure score rises above 2.5 for the sensor or 6.5 for a user unit;
+- a unit fails `systemd-analyze verify`;
+- the user units' commands do not run under their own hardening. These are
+  checked in transient `systemd-run --user` units: config, snapshot,
+  reconcile, and the collector storing 500 synthetic events.
+
+Findings:
+
+- **The sensor still follows a path inside a user-controlled directory.**
+  `ExecStart=` fixes `/run/user/%i/atala/sensor.sock` and
+  `--collector-uid %i`. The user owns `/run/user/<UID>`, and could place a
+  link there to another socket. The sensor then connects as root with
+  `CAP_DAC_OVERRIDE`, reads the peer's UID, and closes the connection if it
+  is not `<UID>`. Nothing is sent before that check. Any other socket is
+  only connected to and closed, so the exposure is the same as in Phase 6.
+- **`CAP_DAC_OVERRIDE` is needed only to reach the 0700 runtime directory.**
+  An alternative is a group-accessible directory created by systemd. It was
+  not chosen, because it would weaken the collector's private-directory
+  check.
+- **The installer runs as root.** It only copies files from the checkout,
+  writes the manifest and calls `systemctl`. `uninstall` removes only paths
+  listed in the manifest, which must be absolute and contain no `..`.
+  `--purge-data` removes one user's `~/.config/atala` and
+  `~/.local/state/atala`, and requires `--yes`.
+- **Not run:** the sensor unit under systemd with this hardening (ADR 0012,
+  Validation 1).
 
 ## 4.6 IPC security [Proposed]
 

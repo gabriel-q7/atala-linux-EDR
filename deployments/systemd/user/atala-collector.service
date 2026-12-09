@@ -1,0 +1,30 @@
+# Atala collector: receives events from atala-sensor@UID.service over
+# $XDG_RUNTIME_DIR/atala/sensor.sock and stores them in
+# ~/.local/state/atala/atala.db. Runs as the user, without privileges.
+
+[Unit]
+Description=Atala event collector
+Documentation=file:///usr/share/doc/atala/operations.md
+
+[Service]
+Type=exec
+ExecStartPre=/usr/bin/atala config validate
+ExecStart=/usr/bin/atala events collect
+Restart=always
+RestartSec=5
+UMask=0077
+
+# Seccomp-based hardening only: a user manager cannot set up mount
+# namespaces (ProtectSystem=, PrivateTmp=) without user namespaces.
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=default.target

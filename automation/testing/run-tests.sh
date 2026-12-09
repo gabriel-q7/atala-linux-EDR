@@ -11,8 +11,9 @@
 # Suites:
 #   unit         Rust unit tests (cargo test)
 #   automation   Behaviour tests of the automation scripts (TAP)
-#   security     Static privilege checks (security-checks.sh) and the IPC,
-#                framing and peer-credential tests (Phase 6)
+#   security     Static privilege checks (security-checks.sh), the IPC,
+#                framing and peer-credential tests (Phase 6) and the systemd
+#                unit checks (check-units.sh, Phase 7)
 #   quality      Rule fixtures and the benign-scenario corpus (Phase 6)
 #   performance  Collector ingest benchmark with synthetic load (Phase 6)
 #   integration  Sensor → collector → detect in a KVM guest
@@ -79,7 +80,7 @@ done
 case "${suite}" in
   unit) suites=(unit) ;;
   automation) suites=(automation) ;;
-  security) suites=(security-static security-ipc) ;;
+  security) suites=(security-static security-ipc security-units) ;;
   quality) suites=(quality) ;;
   performance) suites=(performance) ;;
   integration) suites=(integration) ;;
@@ -154,6 +155,10 @@ run_unit() { cargo_suite unit; }
 run_automation() { tap_suite automation "${ATALA_ROOT}/tests/integration/test-automation.sh"; }
 
 run_security_static() { tap_suite security "${ATALA_ROOT}/automation/testing/security-checks.sh"; }
+
+# systemd units: verify, exposure scores, hardening policy, and the user
+# units' commands under the same hardening in transient user units.
+run_security_units() { tap_suite security-units "${ATALA_ROOT}/automation/testing/check-units.sh"; }
 
 # IPC and untrusted-input tests: hostile sensor input over real sockets,
 # frame decoding, peer credentials on both ends, socket and directory
@@ -230,6 +235,7 @@ for s in "${suites[@]}"; do
     automation) run_automation ;;
     security-static) run_security_static ;;
     security-ipc) run_security_ipc ;;
+    security-units) run_security_units ;;
     quality) run_quality ;;
     performance) run_performance ;;
     integration) run_integration ;;

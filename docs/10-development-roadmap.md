@@ -186,13 +186,53 @@ Still open:
 - a coverage-guided fuzzer;
 - false-positive rates over days of use, and the curated atomics in a VM.
 
-## Phase 7 — Stable personal deployment [Planned]
+## Phase 7 — Stable personal deployment [Implemented]
 
-- Native installation (distribution packages or a documented installer).
-- systemd integration with hardening.
-- Configuration management.
-- Installation and uninstall procedures.
-- Recovery documentation.
+Design: [ADR 0012](../adr/0012-per-user-deployment.md). Guide:
+[11-installation-and-operations.md](11-installation-and-operations.md).
+
+- **Native installation.**
+  - `deployments/install.sh` handles install, uninstall and status. It
+    supports `--prefix`, `--destdir`, `--dry-run` and an install manifest.
+  - `deployments/arch/PKGBUILD` builds an Arch/Manjaro package from the
+    checkout (`make package-arch`).
+- **systemd integration with hardening**, per user:
+  - `atala-sensor@<UID>.service`, a system unit that runs as root with five
+    capabilities and then drops to `nobody`; its exposure score is 1.8;
+  - the user units `atala-collector.service`, `atala-reconcile.service` and
+    `atala-snapshot.timer`, with seccomp-based hardening; their exposure
+    score is 5.9.
+
+  The planned daemon `atalad` was withdrawn.
+- **Configuration management:** `atala config init [--force]`,
+  `config path` and `config show`, next to `config validate`. Every unit
+  runs `config validate` before it starts.
+- **Installation and uninstall procedures:** docs/11 §11.3 to §11.6. The
+  uninstaller removes only the files in the manifest, and keeps
+  `sensor.env` and users' data unless `--purge-data --yes` is given.
+- **Recovery documentation:** docs/11 §11.7 covers invalid configuration,
+  socket conflicts, sensor restart loops, unsupported kernels, unsafe
+  permissions, a corrupt database, downgrades and quick disable.
+
+Validated:
+
+- `check-units.sh`, in the `security` suite:
+  - `systemd-analyze verify` passes on all five unit files;
+  - exposure scores are within their thresholds;
+  - the capability and hardening policy holds;
+  - the user units' commands run under their own hardening in transient
+    units, and 500 of 500 synthetic events are stored;
+- staged installs, reinstalls and uninstalls, and `--dry-run`;
+- `makepkg` builds and checks the package, 1.5 MB, with the eBPF object
+  embedded.
+
+Still open:
+
+- the sensor unit started by systemd in a booted guest;
+- installing the package with pacman on clean systems;
+- a real root install and uninstall on a test machine;
+- lingering and multi-user behaviour;
+- deb and rpm packages.
 
 ## CLI direction
 
@@ -203,6 +243,7 @@ Still open:
 | `atala health` | 1 | [Implemented] |
 | `atala inventory` (+ `snapshot`, `snapshots`) | 1 | [Implemented] |
 | `atala config validate` | 1 | [Implemented] |
+| `atala config init [--force]`, `config path`, `config show` | 7 | [Implemented] |
 | `atala events` (+ `collect`, `sessions`) | 2 | [Implemented] |
 | `atala reconcile` (+ `--watch`), `atala changes`, `atala integrity` | 3 | [Implemented] |
 | `atala detect` | 4 | [Implemented] |

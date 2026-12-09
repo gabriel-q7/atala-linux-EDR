@@ -6,6 +6,43 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Phase 7: stable personal deployment
+
+- Per-user deployment ([ADR 0012](adr/0012-per-user-deployment.md)):
+  - `deployments/systemd/atala-sensor@.service`, a system unit whose
+    instance is the monitored user's UID. It runs as root with
+    `CAP_BPF CAP_PERFMON CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID`, then drops
+    to `nobody`. It has no network, `ProtectSystem=strict` and a system call
+    filter, and its `systemd-analyze security` exposure is 1.8.
+  - User units `atala-collector.service`, `atala-reconcile.service` and
+    `atala-snapshot.service` with `.timer`. They use seccomp-based
+    hardening, and each runs `atala config validate` before it starts.
+- `deployments/install.sh` with `install`, `uninstall` and `status`. It
+  supports `--prefix`, `--destdir`, `--dry-run`, `--no-enable` and
+  `--purge-data --yes`. Uninstall works from an install manifest, and
+  `/etc/atala/sensor.env` is never overwritten.
+- `deployments/arch/PKGBUILD` (`make package-arch`): an Arch/Manjaro package
+  built and tested from the checkout. It enables nothing.
+- `atala config init [--force]`, `atala config path` and
+  `atala config show [--json]`.
+- `automation/testing/check-units.sh` (`make check-units`, part of the
+  `security` suite) checks the units:
+  - `systemd-analyze verify`;
+  - exposure thresholds;
+  - the capability and hardening policy;
+  - the user units' commands, run under their own hardening in transient
+    user units.
+- [docs/11-installation-and-operations.md](docs/11-installation-and-operations.md)
+  covers install, configuration, upgrade, uninstall, recovery, quick
+  disable and logs.
+
+### Changed — Phase 7
+
+- The planned system daemon `atalad` and the `atala` group are withdrawn.
+  docs/03 and docs/04 describe the per-user deployment, and docs/04 §4.5.2
+  reviews its privileges. docs/09 states that, on a machine with several
+  monitored users, each one's database holds events of all users.
+
 ### Added — Phase 6: security and performance validation
 
 - Privilege review in [docs/04-security-model.md](docs/04-security-model.md)

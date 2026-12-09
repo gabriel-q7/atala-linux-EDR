@@ -35,6 +35,7 @@ configuration or loads eBPF programs.**
 | `development/check-repo.sh` | Structure, naming, script conventions, JSON/TOML, links, ADR sections, secrets | no |
 | `testing/run-tests.sh` | Runs suites (unit, automation, security, quality, performance, integration), records per-test evidence | writes `results/tests/` |
 | `testing/security-checks.sh` | Static privilege checks: process spawning, signals, privilege changes, file writes, network code, `unsafe`, eBPF program types against reviewed call sites (TAP) | no |
+| `testing/check-units.sh` | systemd units: `systemd-analyze verify`, exposure thresholds, capability and hardening policy, user units' commands run under their own hardening in transient `systemd-run --user` units (throwaway home); `--no-smoke` (TAP) | no (temporary dirs only) |
 | `testing/test-vm.sh` | Disposable QEMU/KVM overlays, snapshots, isolated command line; `--dry-run`, guarded `revert` | writes `results/vm/` |
 | `testing/test-sensor-vm.sh` | Boots a kernel in KVM with a minimal initramfs and tests `atala-sensor` as root inside the guest (probe, run, storm or e2e mode: storm measures idle CPU/RSS and exec-flood event accounting; e2e runs collector, sensor and detection together); no network, no disk; `--dry-run` | writes `results/vm/sensor-test-*` |
 | `evidence/collect-system-info.sh` | Run metadata JSON | optional file |

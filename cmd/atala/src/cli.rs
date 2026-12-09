@@ -34,6 +34,15 @@ pub enum Command {
     /// List stored snapshots.
     Snapshots,
     ConfigValidate,
+    /// Write the documented example configuration to the per-user file
+    /// (or `--config PATH`); `force` replaces an existing file.
+    ConfigInit {
+        force: bool,
+    },
+    /// Show where configuration is looked for and which file is used.
+    ConfigPath,
+    /// Show the effective configuration with every setting spelled out.
+    ConfigShow,
     /// Show stored runtime events.
     Events {
         kinds: Vec<String>,
@@ -188,6 +197,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let mut full = false;
     let mut watch = false;
     let mut all = false;
+    let mut force = false;
     let mut severity = None;
     let mut rule = None;
     let mut since_s = None;
@@ -206,6 +216,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
             "--full" => full = true,
             "--watch" => watch = true,
             "--all" => all = true,
+            "--force" => force = true,
             "--category" => {
                 let c = it.next().ok_or("--category requires a value")?;
                 let c = Category::parse(c).ok_or_else(|| {
@@ -340,6 +351,9 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
             Command::Inventory { sources }
         }
         ["config", "validate"] => Command::ConfigValidate,
+        ["config", "init"] => Command::ConfigInit { force },
+        ["config", "path"] => Command::ConfigPath,
+        ["config", "show"] => Command::ConfigShow,
         ["events"] => Command::Events {
             kinds: kinds.clone(),
             pid,
@@ -415,7 +429,12 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
                     .into(),
             );
         }
-        ["config", ..] => return Err("usage: atala config validate [--config PATH]".into()),
+        ["config", ..] => {
+            return Err(
+                "usage: atala config validate | config init [--force] | config path | config show [--config PATH]"
+                    .into(),
+            );
+        }
         [name, ..] => match PLANNED.iter().find(|(n, _, _)| n == name) {
             Some((n, phase, _)) => Command::NotImplemented { name: n, phase },
             None => return Err(format!("unknown command '{name}'")),
@@ -466,6 +485,12 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     }
     if all && !matches!(command, Command::Integrity { .. }) {
         return Err("--all is only valid with 'atala integrity'".into());
+    }
+    if force && !matches!(command, Command::ConfigInit { .. }) {
+        return Err("--force is only valid with 'atala config init'".into());
+    }
+    if json && matches!(command, Command::ConfigInit { .. }) {
+        return Err("--json is not supported by 'atala config init'".into());
     }
     if json && matches!(command, Command::EventsCollect { .. }) {
         return Err("--json is not supported by 'atala events collect'".into());
@@ -549,7 +574,10 @@ pub fn help_text() -> String {
          \x20 notifications [status]       Show desktop notification settings\n\
          \x20 notifications test           Send one test desktop notification\n\
          \x20 diagnostics                  Troubleshooting report to review before sharing\n\
-         \x20 config validate             Validate the configuration file\n\
+         \x20 config validate              Validate the configuration file\n\
+         \x20 config init [--force]        Write the documented example to the per-user file\n\
+         \x20 config path                  Show where configuration is looked for\n\
+         \x20 config show                  Show the effective configuration\n\
          \x20 version                      Show the version\n\
          \x20 help                         Show this help\n",
         Source::ALL.map(Source::name).join(", "),
@@ -596,6 +624,16 @@ mod tests {
         assert_eq!(cmd(&["status"]), Command::Status);
         assert_eq!(cmd(&["health"]), Command::Health);
         assert_eq!(cmd(&["config", "validate"]), Command::ConfigValidate);
+        assert_eq!(
+            cmd(&["config", "init"]),
+            Command::ConfigInit { force: false }
+        );
+        assert_eq!(
+            cmd(&["config", "init", "--force"]),
+            Command::ConfigInit { force: true }
+        );
+        assert_eq!(cmd(&["config", "path"]), Command::ConfigPath);
+        assert_eq!(cmd(&["config", "show", "--json"]), Command::ConfigShow);
     }
 
     #[test]
@@ -645,6 +683,8 @@ mod tests {
         assert!(p(&["status", "--all"]).is_err());
         assert!(p(&["--config"]).is_err());
         assert!(p(&["config"]).is_err());
+        assert!(p(&["config", "show", "--force"]).is_err());
+        assert!(p(&["config", "init", "--json"]).is_err());
         assert!(p(&["kill"]).unwrap_err().contains("unknown command 'kill'"));
     }
 

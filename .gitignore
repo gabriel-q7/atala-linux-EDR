@@ -38,3 +38,13 @@
 
 # Local tooling caches
 /graphify-out/cache/
+
+# makepkg output (deployments/arch)
+/deployments/arch/src/
+/deployments/arch/pkg/
+/deployments/arch/*.pkg.tar.*
+
+# makepkg output (deployments/arch)
+/deployments/arch/src/
+/deployments/arch/pkg/
+/deployments/arch/*.pkg.tar.*

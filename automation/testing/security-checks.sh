@@ -53,7 +53,9 @@ readonly ALLOW_KILL="internal/src/platform.rs"
 readonly ALLOW_PRIV="sensor/rust/src/run.rs"
 # Filesystem writes: Atala's own database and state directory, the
 # collector's runtime directory and socket, removal of that socket on exit,
-# and the generated eBPF include file in Cargo's OUT_DIR at build time.
+# the per-user configuration file written by `atala config init` (0600, never
+# replaced without --force), and the generated eBPF include file in Cargo's
+# OUT_DIR at build time.
 readonly ALLOW_WRITE="cmd/atala/src/commands.rs
 internal/src/collector.rs
 internal/src/storage.rs

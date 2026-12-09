@@ -11,7 +11,7 @@ and notify the user:
 Observe → Collect → Normalize → Analyze → Alert
 ```
 
-> **Project status: Phase 6 (security and performance validation).**
+> **Project status: Phase 7 (stable personal deployment).**
 > Atala takes on-demand, read-only inventories (Phase 1) and records runtime
 > events from an eBPF sensor (Phase 2, validated in a KVM guest on kernel
 > 6.12 only; see [ADR 0006](adr/0006-sensor-design.md)). Phase 3 adds
@@ -29,6 +29,9 @@ Observe → Collect → Normalize → Analyze → Alert
 > Phase 6 adds a privilege review enforced by static checks, IPC hostile-input
 > and event-loss tests, resource measurements and a benign-scenario
 > false-positive corpus ([ADR 0011](adr/0011-security-performance-validation.md)).
+> Phase 7 makes it installable: hardened systemd units per monitored user,
+> an installer, an Arch/Manjaro package, configuration commands and an
+> operations and recovery guide ([ADR 0012](adr/0012-per-user-deployment.md)).
 > `atala status` says what is active.
 > Atala does not, and will never claim to, detect every threat or provide
 > complete protection.
@@ -61,11 +64,33 @@ Observe → Collect → Normalize → Analyze → Alert
 | Persistence monitoring (systemd, autostart, shell startup, cron, SSH keys, sensitive config) with periodic reconciliation | Implemented (Phase 3); tested with fixtures and on one pacman host |
 | Executable integrity against the package database (pacman SHA-256, dpkg MD5; rpm unsupported) | Implemented (Phase 3); dpkg tested with fixtures only |
 | Detection engine: declarative rules, baseline comparison, correlation, explainable scores, deduplicated alerts | Implemented (Phase 4); synthetic fixtures and an end-to-end CLI test only |
-| `atala` CLI | `status`, `health`, `inventory`, `events`, `reconcile`, `changes`, `integrity`, `detect`, `alerts`, `rules`, `notifications`, `diagnostics`, `config validate`, `version`, `help` |
+| `atala` CLI | `status`, `health`, `inventory`, `events`, `reconcile`, `changes`, `integrity`, `detect`, `alerts`, `rules`, `notifications`, `diagnostics`, `config validate\|init\|path\|show`, `version`, `help` |
 | Event inspection, alert filters, rule enable/disable, diagnostics, optional D-Bus desktop notifications | Implemented (Phase 5); notifications tested on one Xfce desktop |
 | Static privilege checks, IPC security tests, event-loss tests (KVM exec storm, collector floods), resource measurements, benign-scenario detection quality | Implemented (Phase 6); one host and kernel 6.12 only; results in [docs/06](docs/06-performance-requirements.md) §6.4 and [docs/07](docs/07-detection-strategy.md) §7.7 |
+| Installer, Arch/Manjaro package, hardened systemd units (sensor per user, user units for collector, reconcile, snapshots), recovery guide | Implemented (Phase 7); units verified and scored, user units run hardened; sensor unit not yet started under systemd ([docs/11](docs/11-installation-and-operations.md)) |
 
-## Quick start
+## Install
+
+Atala monitors one user per sensor instance. The sensor runs as a system unit
+and drops privileges. The collector, reconciliation and daily snapshot run
+as that user. The full guide, including upgrade, uninstall and recovery, is
+[docs/11](docs/11-installation-and-operations.md).
+
+```bash
+automation/development/build-sensor.sh --release     # sensor + eBPF object (nightly, bpf-linker)
+cargo build --release --locked -p atala
+sudo deployments/install.sh install --user "$USER" --dry-run   # review every change
+sudo deployments/install.sh install --user "$USER"
+atala status && atala health
+```
+
+On Arch or Manjaro, `cd deployments/arch && makepkg -si` builds and installs
+a package instead (it enables nothing; follow its message). Configuration:
+`atala config init` writes the documented example to
+`~/.config/atala/atala.toml`, and `atala config path` and `atala config show`
+show where configuration is read from and what is in effect.
+
+## Quick start (development)
 
 Requirements: Bash, Git, Make, jq, coreutils, and a Rust toolchain (1.85+).
 ShellCheck and shfmt are recommended. Run `make env` to see what is missing.
@@ -145,7 +170,7 @@ Snapshots, events and changes are stored in `~/.local/state/atala/atala.db`
 variables, file contents and password data are never collected.
 
 No make target requires root, installs packages, or loads eBPF programs on
-the host. `make test-sensor-vm` and `make test-sensor-storm` run the sensor
+the host (`make package-arch` builds a package file and installs nothing). `make test-sensor-vm` and `make test-sensor-storm` run the sensor
 only inside a disposable KVM guest.
 
 ## Repository layout
@@ -159,7 +184,7 @@ only inside a disposable KVM guest.
 | [sensor/](sensor/README.md) | eBPF sensor: programs, shared layout, `atala-sensor` loader |
 | [rules/](rules/README.md) | Built-in detection rules and rule format |
 | [configs/](configs/atala.example.toml) | Example configuration |
-| [deployments/](deployments/README.md) | systemd and virtualization notes |
+| [deployments/](deployments/README.md) | Installer, systemd units, Arch package, virtualization notes |
 | [automation/](automation/README.md) | Bash automation |
 | [tests/](tests/README.md) | Test conventions and suites |
 | [compatibility/](compatibility/README.md) | Kernel and distribution matrices |
@@ -178,6 +203,7 @@ only inside a disposable KVM guest.
 8. [Testing strategy](docs/08-testing-strategy.md)
 9. [Privacy policy](docs/09-privacy-policy.md)
 10. [Development roadmap](docs/10-development-roadmap.md)
+11. [Installation and operations](docs/11-installation-and-operations.md)
 
 ## License
 

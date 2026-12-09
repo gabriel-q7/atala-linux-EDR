@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily Atala inventory snapshot
+Documentation=file:///usr/share/doc/atala/operations.md
+
+[Timer]
+OnStartupSec=15min
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
