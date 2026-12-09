@@ -1,0 +1,8 @@
+=== 2026-12-09 19:21:37 graphify update .
+Updating code graph in . (no LLM needed)...
+[graphify watch] 43 file(s) not classified (no supported extension or shebang), skipped: .gitignore, LICENSE, Makefile, atala.example.toml, aur-build.toml, autostart.toml (+37 more)
+[graphify watch] warning: 43 of 174 files seen (25%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
+[graphify watch] Incremental: none of the 131 scanned files differ from the last build.
+Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
+Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
+=== ok
