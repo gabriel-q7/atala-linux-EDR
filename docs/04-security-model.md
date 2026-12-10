@@ -229,14 +229,16 @@ it true.
 
 | Unit | Hardening | Exposure (`systemd-analyze security`, systemd 262) |
 |---|---|---|
-| `atala-sensor@.service` | `CapabilityBoundingSet=` the five capabilities above, `AmbientCapabilities=` empty, `NoNewPrivileges=`, `ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp=`, `PrivateDevices=`, `PrivateNetwork=`, `IPAddressDeny=any`, `RestrictAddressFamilies=AF_UNIX`, the `ProtectKernel*`, `ProtectControlGroups=`, `ProtectClock=` and `ProtectHostname=` directives, `RestrictNamespaces=`, `LockPersonality=`, `MemoryDenyWriteExecute=`, `RestrictRealtime=`, `RestrictSUIDSGID=`, `SystemCallArchitectures=native`, `SystemCallFilter=@system-service bpf perf_event_open`, `UMask=0077` | 1.8 OK |
+| `atala-sensor@.service` | `CapabilityBoundingSet=` the five capabilities above, `AmbientCapabilities=` empty, no `NoNewPrivileges=` (the sensor sets `no_new_privs` itself after the drop; see findings), `ProtectSystem=strict`, `ProtectHome=read-only`, `PrivateTmp=`, `PrivateDevices=`, `PrivateNetwork=`, `IPAddressDeny=any`, `RestrictAddressFamilies=AF_UNIX`, the `ProtectKernel*`, `ProtectControlGroups=`, `ProtectClock=` and `ProtectHostname=` directives, `RestrictNamespaces=`, `LockPersonality=`, `MemoryDenyWriteExecute=`, `RestrictRealtime=`, `RestrictSUIDSGID=`, `SystemCallArchitectures=native`, `SystemCallFilter=@system-service bpf perf_event_open`, `UMask=0077` | 2.0 OK |
 | user units | `NoNewPrivileges=`, `RestrictAddressFamilies=AF_UNIX`, `RestrictNamespaces=`, `LockPersonality=`, `MemoryDenyWriteExecute=`, `RestrictRealtime=`, `SystemCallArchitectures=native`, `SystemCallFilter=@system-service`, `UMask=0077` | 5.9 MEDIUM: a user manager cannot create mount namespaces |
 
 `check-units.sh` fails when any of these happens:
 
 - the sensor's capability set changes;
 - the sensor gains a network or ambient capabilities;
-- a unit loses `NoNewPrivileges=`, its system call filter or its umask;
+- a user unit loses `NoNewPrivileges=`, the sensor unit gains it, or the
+  sensor's drop step stops setting `no_new_privs` after `setuid`;
+- a unit loses its system call filter or its umask;
 - an exposure score rises above 2.5 for the sensor or 6.5 for a user unit;
 - a unit fails `systemd-analyze verify`;
 - the user units' commands do not run under their own hardening. These are
@@ -261,7 +263,19 @@ Findings:
   listed in the manifest, which must be absolute and contain no `..`.
   `--purge-data` removes one user's `~/.config/atala` and
   `~/.local/state/atala`, and requires `--yes`.
-- **Not run:** the sensor unit under systemd with this hardening (ADR 0012,
+- **`NoNewPrivileges=yes` broke the privilege drop** (found 2026-12-09 on
+  the first real start, systemd 262). With it, systemd starts the root
+  service with `CAP_SETUID` in the bounding set but not in the permitted or
+  effective set (`CapEff 000000c000000042`). `setuid(nobody)` then fails
+  with `EPERM`, and the sensor restarts forever. A bisection over every
+  directive in transient root units showed that only `NoNewPrivileges=` has
+  this effect. The unit leaves it out. The sensor sets `no_new_privs`
+  itself right after `setuid` and before it reads any event, and it never
+  executes a program (`security-checks.sh`). `check-units.sh` fails if the
+  directive comes back, or if the code stops setting `no_new_privs`.
+  Exposure: 2.0 instead of 1.8.
+- **Not yet confirmed end to end:** the sensor unit attaching, dropping to
+  `nobody` and delivering events under systemd after this change (ADR 0012,
   Validation 1).
 
 ## 4.6 IPC security [Proposed]

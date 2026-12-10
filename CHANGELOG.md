@@ -13,7 +13,10 @@ All notable changes to this project are documented here. The format follows
     instance is the monitored user's UID. It runs as root with
     `CAP_BPF CAP_PERFMON CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID`, then drops
     to `nobody`. It has no network, `ProtectSystem=strict` and a system call
-    filter, and its `systemd-analyze security` exposure is 1.8.
+    filter, and its `systemd-analyze security` exposure is 2.0. It does not
+    set `NoNewPrivileges=`: with it, systemd 262 withheld `CAP_SETUID` and
+    the drop to `nobody` failed with `EPERM`. The sensor sets `no_new_privs`
+    itself after the drop.
   - User units `atala-collector.service`, `atala-reconcile.service` and
     `atala-snapshot.service` with `.timer`. They use seccomp-based
     hardening, and each runs `atala config validate` before it starts.
@@ -38,6 +41,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed — Phase 7
 
+- `atala events`, `atala status` and `atala health` say why there are no
+  events. Either the collector is listening and no sensor is connected
+  (check `atala-sensor@UID.service`), or no collector is running. They tell
+  the two apart by reading `/proc/net/unix`, without connecting to the
+  collector. A second `atala events collect` points to
+  `atala-collector.service`. Under systemd, the collector no longer prints
+  the manual `sudo atala-sensor run` command.
 - The planned system daemon `atalad` and the `atala` group are withdrawn.
   docs/03 and docs/04 describe the per-user deployment, and docs/04 §4.5.2
   reviews its privileges. docs/09 states that, on a machine with several

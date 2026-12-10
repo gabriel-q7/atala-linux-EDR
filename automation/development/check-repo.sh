@@ -55,7 +55,8 @@ fail() {
 
 # Files searched by content checks (excludes generated and VCS data).
 list_files() {
-  find . \( -path ./.git -o -path ./target -o -path ./sensor/ebpf/target -o -path ./results -o -path ./graphify-out \) -prune -o \
+  find . \( -path ./.git -o -path ./target -o -path ./sensor/ebpf/target -o -path ./results -o -path ./graphify-out \
+    -o -path ./deployments/arch/src -o -path ./deployments/arch/pkg \) -prune -o \
     -type f "$@" -print | sed 's|^\./||' | sort
 }
 

@@ -67,28 +67,124 @@ Observe → Collect → Normalize → Analyze → Alert
 | `atala` CLI | `status`, `health`, `inventory`, `events`, `reconcile`, `changes`, `integrity`, `detect`, `alerts`, `rules`, `notifications`, `diagnostics`, `config validate\|init\|path\|show`, `version`, `help` |
 | Event inspection, alert filters, rule enable/disable, diagnostics, optional D-Bus desktop notifications | Implemented (Phase 5); notifications tested on one Xfce desktop |
 | Static privilege checks, IPC security tests, event-loss tests (KVM exec storm, collector floods), resource measurements, benign-scenario detection quality | Implemented (Phase 6); one host and kernel 6.12 only; results in [docs/06](docs/06-performance-requirements.md) §6.4 and [docs/07](docs/07-detection-strategy.md) §7.7 |
-| Installer, Arch/Manjaro package, hardened systemd units (sensor per user, user units for collector, reconcile, snapshots), recovery guide | Implemented (Phase 7); units verified and scored, user units run hardened; sensor unit not yet started under systemd ([docs/11](docs/11-installation-and-operations.md)) |
+| Installer, Arch/Manjaro package, hardened systemd units (sensor per user, user units for collector, reconcile, snapshots), recovery guide | Implemented (Phase 7); units verified and scored, user units run hardened; sensor unit attaches under systemd; the privilege-drop fix still needs confirming on a real start ([docs/11](docs/11-installation-and-operations.md)) |
 
 ## Install
 
-Atala monitors one user per sensor instance. The sensor runs as a system unit
-and drops privileges. The collector, reconciliation and daily snapshot run
-as that user. The full guide, including upgrade, uninstall and recovery, is
-[docs/11](docs/11-installation-and-operations.md).
+Atala monitors **one user per sensor instance**. Three pieces run:
+
+| Piece | Runs as | Started by |
+|---|---|---|
+| `atala-sensor@<UID>.service`: loads the eBPF programs and forwards events | root with 5 capabilities, then `nobody` with none | the system manager, when the user's systemd instance starts |
+| `atala-collector.service`: stores events in `~/.local/state/atala/atala.db` | the user | the user's systemd instance |
+| `atala-reconcile.service` (persistence, integrity and detection) and `atala-snapshot.timer` (daily inventory) | the user | the user's systemd instance |
+
+Nothing blocks, kills or changes anything on the system. The full guide is
+[docs/11](docs/11-installation-and-operations.md). It covers upgrade,
+uninstall, recovery and logs.
+
+### 1. Check the host
+
+- Linux 5.15 or later with BTF. 5.8 to 5.14 is best effort.
+- systemd 254 or later. Older versions run the units but warn about
+  `RestartSteps=`.
+- SQLite and a Rust toolchain (1.85+).
+- For the sensor's eBPF object: nightly Rust with `rust-src`, and
+  `bpf-linker`. See [sensor/README.md](sensor/README.md).
 
 ```bash
-automation/development/build-sensor.sh --release     # sensor + eBPF object (nightly, bpf-linker)
-cargo build --release --locked -p atala
-sudo deployments/install.sh install --user "$USER" --dry-run   # review every change
-sudo deployments/install.sh install --user "$USER"
-atala status && atala health
+cargo run --release -p atala-sensor -- probe   # can the sensor run here? (no privileges, loads nothing)
 ```
 
-On Arch or Manjaro, `cd deployments/arch && makepkg -si` builds and installs
-a package instead (it enables nothing; follow its message). Configuration:
-`atala config init` writes the documented example to
-`~/.config/atala/atala.toml`, and `atala config path` and `atala config show`
-show where configuration is read from and what is in effect.
+### 2. Install from source
+
+```bash
+automation/development/build-sensor.sh --release              # atala-sensor with the eBPF object embedded
+cargo build --release --locked -p atala                       # the atala CLI
+sudo deployments/install.sh install --user "$USER" --dry-run  # review every change; nothing is written
+sudo deployments/install.sh install --user "$USER"
+```
+
+The installer:
+
+1. copies `atala` and `atala-sensor` to `/usr/local/bin`;
+2. copies the units to `/etc/systemd/{system,user}`;
+3. copies the documentation to `/usr/local/share/doc/atala`;
+4. writes `/etc/atala/sensor.env`, unless it already exists;
+5. records every installed file in `/usr/local/share/atala/install-manifest`;
+6. enables the user units and `atala-sensor@<UID>.service`.
+
+Options:
+
+- `--prefix /usr` installs under `/usr/lib/systemd` instead;
+- `--no-enable` copies the files only;
+- `--destdir DIR` stages the files for packaging.
+
+If your systemd user instance is not running, the installer prints the
+`systemctl --user enable --now …` command to run as that user.
+
+### 3. Or install the Arch Linux / Manjaro package
+
+```bash
+cd deployments/arch
+makepkg -sif         # -f rebuilds; add --nodeps when Rust and bpf-linker come from rustup/cargo
+sudo systemctl enable --now "atala-sensor@$(id -u).service"
+systemctl --user enable --now atala-collector.service atala-reconcile.service atala-snapshot.timer
+```
+
+The package installs under `/usr`, enables nothing, and keeps a modified
+`/etc/atala/sensor.env` on upgrade.
+
+### 4. Verify
+
+```bash
+atala status                                   # what is active
+atala health                                   # every check ok, or a stated "partial"
+systemctl status "atala-sensor@$(id -u).service"
+systemctl --user status atala-collector.service
+atala events sessions                          # a sensor session is open
+atala events                                   # newest runtime events
+```
+
+To keep collecting while you are logged out, run
+`sudo loginctl enable-linger "$USER"`.
+
+### 5. Configure
+
+```bash
+atala config init        # write the documented example to ~/.config/atala/atala.toml (0600)
+atala config path        # where configuration is looked for, and which file is used
+atala config show        # the effective settings, defaults included
+atala config validate && systemctl --user restart atala-collector.service atala-reconcile.service
+```
+
+Sensor options, such as `--sources process_exec,process_exit,network`, go in
+`ATALA_SENSOR_ARGS` in `/etc/atala/sensor.env`. Restart the sensor after you
+change them with `sudo systemctl restart atala-sensor@<UID>.service`.
+
+### Upgrade and uninstall
+
+- **Upgrade:** rerun the build and `sudo deployments/install.sh install
+  --user "$USER"`, or install the new package with `pacman -U`. Then
+  restart the services. `enable --now` does not restart a service that is
+  already running.
+- **Uninstall:** run `sudo deployments/install.sh uninstall --user "$USER"`
+  (add `--dry-run` to review it first). It stops and disables the units and
+  removes the files in the manifest. Your data in `~/.config/atala` and
+  `~/.local/state/atala` and the file `/etc/atala/sensor.env` are kept;
+  `--purge-data --yes` removes them too. On Arch, disable the units and run
+  `sudo pacman -R atala`.
+- **Quick disable** without uninstalling:
+  `sudo systemctl disable --now atala-sensor@<UID>.service`.
+
+> On a machine with several users, the eBPF programs see everyone's
+> activity. A monitored user's database therefore also holds other users'
+> process and network events. See [docs/09](docs/09-privacy-policy.md).
+> The sensor unit's first real start under systemd failed at the privilege
+> drop. The cause, `NoNewPrivileges=`, is fixed, and the fix still needs
+> confirming on a real start
+> ([ADR 0012](adr/0012-per-user-deployment.md)). If
+> `journalctl -u atala-sensor@<UID>.service` shows `setuid: EPERM`, reinstall.
 
 ## Quick start (development)
 

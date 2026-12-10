@@ -198,7 +198,7 @@ Design: [ADR 0012](../adr/0012-per-user-deployment.md). Guide:
     checkout (`make package-arch`).
 - **systemd integration with hardening**, per user:
   - `atala-sensor@<UID>.service`, a system unit that runs as root with five
-    capabilities and then drops to `nobody`; its exposure score is 1.8;
+    capabilities and then drops to `nobody`; its exposure score is 2.0;
   - the user units `atala-collector.service`, `atala-reconcile.service` and
     `atala-snapshot.timer`, with seccomp-based hardening; their exposure
     score is 5.9.

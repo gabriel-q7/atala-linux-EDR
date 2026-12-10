@@ -269,7 +269,12 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
             config::Config::default().state_dir(paths, euid()),
         ),
     };
-    let (active, monitoring) = monitoring_summary(state_dir.as_deref());
+    let (active, mut monitoring) = monitoring_summary(state_dir.as_deref());
+    if !active {
+        let defaults = config::Config::default();
+        let effective = loaded.as_ref().map_or(&defaults, |c| &c.config);
+        monitoring = format!("{monitoring}; {}", health::no_sensor_hint(paths, effective));
+    }
     let sensor = health::sensor_check(&atala_protocol_probe(paths));
     let s = StatusJson {
         version: VERSION,
@@ -292,8 +297,8 @@ fn status(inv: &Invocation, paths: &HostPaths) -> Outcome {
         "Runtime events are being recorded. Rules evaluate them when 'atala detect' or\n\
          'atala reconcile' runs, not in real time.\n"
     } else {
-        "No runtime events are being recorded right now. Record them with\n\
-         'atala events collect' plus atala-sensor; 'atala detect' evaluates them.\n"
+        "No runtime events are being recorded right now (see Monitoring above;\n\
+         docs/11-installation-and-operations.md §11.7). 'atala detect' evaluates them.\n"
     };
     let row = |label: &str, value: String| format!("{}{value}\n", heading(&format!("{label:<19}")));
     let mut t = format!(
@@ -886,11 +891,21 @@ fn events_cmd(
         return to_json(&events.iter().map(|e| &e.event).collect::<Vec<_>>());
     }
     if events.is_empty() {
-        return Outcome::ok(
-            "No events stored. Record some with 'atala events collect' and atala-sensor\n\
-             (see docs/10-development-roadmap.md, Phase 2).\n"
-                .into(),
-        );
+        let (active, _) = monitoring_summary(Some(&dir));
+        let why = if active {
+            "a sensor is connected; events appear as processes start and connect".to_owned()
+        } else {
+            health::no_sensor_hint(paths, &cfg.config)
+        };
+        return Outcome::ok(format!(
+            "No events stored{}: {}.\n",
+            if filter.kinds.is_empty() && filter.pid.is_none() {
+                ""
+            } else {
+                " that match"
+            },
+            sanitize(&why)
+        ));
     }
     let rows: Vec<Vec<String>> = events
         .iter()
@@ -1018,22 +1033,34 @@ fn collect_cmd(
     let me = euid()
         .map(|u| u.to_string())
         .unwrap_or_else(|| "UID".into());
+    // systemd sets INVOCATION_ID for every unit it starts.
+    let under_systemd = std::env::var_os("INVOCATION_ID").is_some();
+    let next = if under_systemd {
+        format!(
+            "atala: waiting for the sensor (atala-sensor@{me}.service; \
+             'journalctl -u atala-sensor@{me}.service' if it does not connect)"
+        )
+    } else {
+        format!(
+            "atala: start the sensor in another terminal:\n\
+             \x20   sudo atala-sensor run --socket {} --collector-uid {me} --sources {} --ring-buffer-kib {} --queue {}",
+            sanitize(&socket.display().to_string()),
+            c.sensor.sources.join(","),
+            c.sensor.ring_buffer_kib,
+            c.sensor.queue_capacity
+        )
+    };
     eprintln!(
         "atala: collecting into {}\n\
-         atala: listening on {} (accepting uid {}){}\n\
-         atala: start the sensor in another terminal:\n\
-         \x20   sudo atala-sensor run --socket {} --collector-uid {me} --sources {} --ring-buffer-kib {} --queue {}",
+         atala: listening on {} (accepting uid {}){}\n{next}",
         sanitize(&store.path().display().to_string()),
         sanitize(&socket.display().to_string()),
         settings.sensor_uid,
-        match duration {
-            Some(d) => format!(" for {d} s"),
-            None => "; stop with Ctrl-C".into(),
+        match (duration, under_systemd) {
+            (Some(d), _) => format!(" for {d} s"),
+            (None, true) => String::new(),
+            (None, false) => "; stop with Ctrl-C".into(),
         },
-        sanitize(&socket.display().to_string()),
-        c.sensor.sources.join(","),
-        c.sensor.ring_buffer_kib,
-        c.sensor.queue_capacity
     );
     let result = collector::run(&mut store, &listener, &settings, &mut |m| {
         eprintln!("atala: {}", sanitize(m));

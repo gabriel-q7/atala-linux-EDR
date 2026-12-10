@@ -6,8 +6,11 @@
 #   2. Exposure scores from `systemd-analyze security --offline=yes` stay at
 #      or below the reviewed thresholds.
 #   3. Policy: the sensor's capability set is exactly the reviewed one, it
-#      has no network, and every unit sets NoNewPrivileges= and a system
-#      call filter. User units never name a User=.
+#      has no network, and it does not set NoNewPrivileges= (systemd then
+#      withholds CAP_SETUID and the drop to nobody fails); the sensor sets
+#      no_new_privs itself after the drop. Every user unit sets
+#      NoNewPrivileges=, and every unit a system call filter. User units
+#      never name a User=.
 #   4. Smoke test (unless --no-smoke): the collector, reconcile, snapshot and
 #      config commands run in transient `systemd-run --user` units with the
 #      hardening directives copied from the unit files, in a throwaway home,
@@ -110,14 +113,22 @@ problems=""
 [[ "$(value "${sensor_unit}" RestrictAddressFamilies)" == "AF_UNIX" ]] || problems+="RestrictAddressFamilies= is not AF_UNIX"$'\n'
 [[ "$(value "${sensor_unit}" ProtectSystem)" == "strict" ]] || problems+="ProtectSystem= is not strict"$'\n'
 grep -q -- '--collector-uid %i' "${sensor_unit}" || problems+="ExecStart= does not pin the collector UID to the instance"$'\n'
+# NoNewPrivileges=yes makes systemd start the root service without
+# CAP_SETUID in its permitted set: the drop to nobody fails (systemd 262).
+[[ -z "$(value "${sensor_unit}" NoNewPrivileges)" ]] || problems+="NoNewPrivileges= is set: the sensor cannot drop to nobody"$'\n'
+# ...so the sensor must set no_new_privs itself, after setuid.
+awk '/^fn drop_privileges/,/^}/' "${ATALA_ROOT}/sensor/rust/src/run.rs" |
+  awk '/setuid\(u\.uid\)/ { s = 1 } s && /set_no_new_privs\(true\)/ { found = 1 } END { exit !found }' ||
+  problems+="sensor/rust/src/run.rs: drop_privileges does not set no_new_privs after setuid"$'\n'
 if [[ -z "${problems}" ]]; then
-  ok "sensor has no network, no ambient capabilities, a read-only system and a pinned collector UID"
+  ok "sensor has no network, no ambient capabilities, a read-only system, a pinned collector UID, and sets no_new_privs itself"
 else
-  not_ok "sensor has no network, no ambient capabilities, a read-only system and a pinned collector UID" "${problems}"
+  not_ok "sensor has no network, no ambient capabilities, a read-only system, a pinned collector UID, and sets no_new_privs itself" "${problems}"
 fi
 problems=""
 for u in "${sensor_unit}" "${units_dir}"/user/*.service; do
-  [[ "$(value "${u}" NoNewPrivileges)" == "yes" ]] || problems+="${u##*/}: NoNewPrivileges= is not yes"$'\n'
+  [[ "${u}" == "${sensor_unit}" || "$(value "${u}" NoNewPrivileges)" == "yes" ]] ||
+    problems+="${u##*/}: NoNewPrivileges= is not yes"$'\n'
   [[ -n "$(value "${u}" SystemCallFilter)" ]] || problems+="${u##*/}: no SystemCallFilter="$'\n'
   [[ "$(value "${u}" UMask)" == "0077" ]] || problems+="${u##*/}: UMask= is not 0077"$'\n'
 done
@@ -126,9 +137,9 @@ for u in "${units_dir}"/user/*.service; do
   [[ "$(value "${u}" RestrictAddressFamilies)" == "AF_UNIX" ]] || problems+="${u##*/}: RestrictAddressFamilies= is not AF_UNIX"$'\n'
 done
 if [[ -z "${problems}" ]]; then
-  ok "every service sets NoNewPrivileges=, a system call filter and UMask=0077; user units have no User= and no network"
+  ok "every service sets a system call filter and UMask=0077; user units set NoNewPrivileges= and have no User= and no network"
 else
-  not_ok "every service sets NoNewPrivileges=, a system call filter and UMask=0077; user units have no User= and no network" "${problems}"
+  not_ok "every service sets a system call filter and UMask=0077; user units set NoNewPrivileges= and have no User= and no network" "${problems}"
 fi
 
 # --- 1 and 2. systemd-analyze ----------------------------------------------------

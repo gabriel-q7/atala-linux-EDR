@@ -1,10 +1,14 @@
 # Arch Linux / Manjaro package for Atala, built from this checkout.
 #
-#   cd deployments/arch && makepkg -si
+#   cd deployments/arch && makepkg -sif
+#
+# Keep -f: the version does not change between checkouts, and without it
+# makepkg reinstalls an earlier package file left in this directory instead
+# of building the current checkout.
 #
 # Rust, nightly with rust-src and bpf-linker are needed to build the sensor's
 # eBPF object (sensor/README.md). When they come from rustup and
-# `cargo install` rather than pacman, build with `makepkg -si --nodeps`
+# `cargo install` rather than pacman, build with `makepkg -sif --nodeps`
 # (sqlite and systemd must still be installed). The package installs under
 # /usr and enables nothing; see the message after installation.
 

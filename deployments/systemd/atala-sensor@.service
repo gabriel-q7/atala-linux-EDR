@@ -37,7 +37,11 @@ LimitMEMLOCK=infinity
 User=root
 CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID
 AmbientCapabilities=
-NoNewPrivileges=yes
+# No NoNewPrivileges=: with it, systemd 262 starts this root service without
+# CAP_SETUID in its permitted set (bounding set unchanged), so the drop to
+# nobody fails with EPERM. The sensor sets no_new_privs itself right after
+# the drop, before it reads any event, and never executes another program.
+# RestrictSUIDSGID= and the system call filter stay in force.
 
 # --- filesystem ---------------------------------------------------------------
 ProtectSystem=strict

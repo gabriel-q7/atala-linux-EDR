@@ -155,7 +155,10 @@ pub fn bind(socket: &Path) -> Result<UnixListener, CollectorError> {
             // replacing it would silently take its sensor connections.
             if UnixStream::connect(socket).is_ok() {
                 return Err(setup(format!(
-                    "another collector is already listening on {}",
+                    "another collector is already listening on {}; only one collector per \
+                     user can run. If Atala is installed, it is atala-collector.service \
+                     ('systemctl --user status atala-collector.service'): there is no need \
+                     to run 'atala events collect'. Read stored events with 'atala events'",
                     socket.display()
                 )));
             }

@@ -176,8 +176,47 @@ pub fn sensor_check(k: &kernel::KernelCapabilities) -> Check {
     check("kernel_sensor", CheckStatus::Ok, detail)
 }
 
+/// Whether a process listens on the Unix socket `socket`, from
+/// `/proc/net/unix`. Connects to nothing, so a running collector never sees
+/// (or counts) the check.
+pub fn collector_listening(paths: &HostPaths, socket: &Path) -> bool {
+    // Flags 00010000 = __SO_ACCEPTCON: a listening socket.
+    const ACCEPTCON: u32 = 0x0001_0000;
+    let Ok(text) = std::fs::read_to_string(paths.path("/proc/net/unix")) else {
+        return false;
+    };
+    let wanted = socket.to_string_lossy();
+    text.lines().skip(1).any(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        fields.len() >= 8
+            && fields[7..].join(" ") == wanted
+            && u32::from_str_radix(fields[3], 16).is_ok_and(|f| f & ACCEPTCON != 0)
+    })
+}
+
+/// What to do when no sensor is connected: whether the collector runs
+/// decides whether the sensor or the collector needs attention.
+pub fn no_sensor_hint(paths: &HostPaths, config: &crate::config::Config) -> String {
+    let euid = platform::current_uids().map(|(_, e)| e);
+    let uid = euid.map_or_else(|| "UID".to_owned(), |u| u.to_string());
+    let socket = config
+        .runtime_dir(paths, euid)
+        .map(|d| d.join(crate::collector::SOCKET_FILE));
+    match socket {
+        Some(s) if collector_listening(paths, &s) => format!(
+            "the collector is listening on {}, but no sensor is connected; check the sensor \
+             with 'systemctl status atala-sensor@{uid}.service' and \
+             'journalctl -u atala-sensor@{uid}.service'",
+            s.display()
+        ),
+        _ => "no collector is running; start it with 'systemctl --user start \
+              atala-collector.service' (installed) or 'atala events collect' (development)"
+            .to_owned(),
+    }
+}
+
 /// Whether a sensor is currently connected to a collector.
-fn monitoring_check(paths: &HostPaths, state_dir: Option<&Path>) -> Check {
+fn monitoring_check(paths: &HostPaths, state_dir: Option<&Path>, hint: &str) -> Check {
     let sessions = state_dir
         .and_then(|d| Store::open_read_only(d).ok().flatten())
         .and_then(|s| s.list_sessions(1).ok())
@@ -212,7 +251,7 @@ fn monitoring_check(paths: &HostPaths, state_dir: Option<&Path>) -> Check {
             "monitoring",
             CheckStatus::Unavailable,
             format!(
-                "no sensor connected; last session #{} ended {} ({})",
+                "no sensor connected (last session #{} ended {}: {}); {hint}",
                 s.id,
                 s.ended_at.as_deref().unwrap_or("?"),
                 s.end_reason.as_deref().unwrap_or("unknown reason")
@@ -221,7 +260,7 @@ fn monitoring_check(paths: &HostPaths, state_dir: Option<&Path>) -> Check {
         None => check(
             "monitoring",
             CheckStatus::Unavailable,
-            "no sensor session recorded (see 'atala events collect')",
+            format!("no sensor session recorded; {hint}"),
         ),
     }
 }
@@ -420,20 +459,20 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
         ),
     });
 
-    let (state_dir, max_mb) = match config {
-        Ok(c) => (
-            c.config.state_dir(paths, euid),
-            c.config.retention.max_database_mb,
-        ),
-        Err(_) => {
-            let d = crate::config::Config::default();
-            (d.state_dir(paths, euid), d.retention.max_database_mb)
-        }
-    };
+    let defaults = crate::config::Config::default();
+    let effective = config.as_ref().map_or(&defaults, |c| &c.config);
+    let (state_dir, max_mb) = (
+        effective.state_dir(paths, euid),
+        effective.retention.max_database_mb,
+    );
     checks.push(storage_check(state_dir.as_deref(), max_mb));
 
     checks.push(sensor_check(&probe_kernel(paths)));
-    checks.push(monitoring_check(paths, state_dir.as_deref()));
+    checks.push(monitoring_check(
+        paths,
+        state_dir.as_deref(),
+        &no_sensor_hint(paths, effective),
+    ));
 
     let overall = checks
         .iter()
@@ -444,4 +483,46 @@ pub fn run(paths: &HostPaths, config: &Result<LoadedConfig, ConfigError>) -> Hea
         .max()
         .unwrap_or(CheckStatus::Ok);
     HealthReport { overall, checks }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::TempDir;
+
+    const NET_UNIX: &str = "\
+Num       RefCount Protocol Flags    Type St Inode Path
+0000000000000000: 00000002 00000000 00010000 0001 01 144595 /run/user/1000/atala/sensor.sock
+0000000000000000: 00000003 00000000 00000000 0001 03 144596 /run/user/1000/other.sock
+0000000000000000: 00000002 00000000 00010000 0001 01 144597 /run/user/1000/with space.sock
+";
+
+    #[test]
+    fn collector_listening_reads_only_listening_sockets() {
+        let tmp = TempDir::new("health-net-unix");
+        tmp.write("/proc/net/unix", NET_UNIX);
+        let paths = HostPaths::fixture(tmp.path(), Some("/home/u"));
+        assert!(collector_listening(
+            &paths,
+            Path::new("/run/user/1000/atala/sensor.sock")
+        ));
+        // Connected, not listening.
+        assert!(!collector_listening(
+            &paths,
+            Path::new("/run/user/1000/other.sock")
+        ));
+        assert!(collector_listening(
+            &paths,
+            Path::new("/run/user/1000/with space.sock")
+        ));
+        assert!(!collector_listening(
+            &paths,
+            Path::new("/run/user/1000/missing.sock")
+        ));
+        let empty = HostPaths::fixture(tmp.path().join("none"), None);
+        assert!(!collector_listening(
+            &empty,
+            Path::new("/run/user/1000/atala/sensor.sock")
+        ));
+    }
 }

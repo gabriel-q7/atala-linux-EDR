@@ -90,7 +90,10 @@ Packaging:
 - **Hardening**:
   - The sensor runs as root with a bounding set of `CAP_BPF`,
     `CAP_PERFMON`, `CAP_DAC_OVERRIDE`, `CAP_SETUID` and `CAP_SETGID`. It
-    has `NoNewPrivileges=`, `ProtectSystem=strict`,
+    does **not** set `NoNewPrivileges=`: with it, systemd 262 withheld
+    `CAP_SETUID` and the drop to `nobody` failed. The sensor sets
+    `no_new_privs` itself right after the drop. The unit has
+    `ProtectSystem=strict`,
     `ProtectHome=read-only`, `PrivateNetwork=` with `IPAddressDeny=any` and
     `RestrictAddressFamilies=AF_UNIX`, and the `Protect*` kernel directives.
     Its system call filter is `@system-service bpf perf_event_open`.
@@ -118,7 +121,10 @@ Packaging:
   - a unit that fails `systemd-analyze verify`;
   - an exposure score above 2.5 for the sensor or 6.5 for the user units;
   - a change to the sensor's capability set;
-  - a missing `NoNewPrivileges=`, system call filter or umask;
+  - `NoNewPrivileges=` missing from a user unit, or present in the sensor
+    unit;
+  - a sensor that no longer sets `no_new_privs` after `setuid`;
+  - a missing system call filter or umask;
   - a user unit that does not run its commands under its own hardening
     (checked in transient `systemd-run --user` units).
 - **Recovery and operations** are in docs/11.
@@ -143,10 +149,15 @@ Packaging:
 
 ## Risks
 
-- **The sensor unit has not run under systemd.** `PrivateDevices=`,
-  `ProtectKernelTunables=` and `ProtectSystem=strict` could, on some
-  kernels, block tracefs or BPF file-system access during attach. The
-  static checks cannot show this.
+- **The sensor unit has been started only once under systemd.** The first
+  start, on Manjaro with systemd 262 and kernel 6.12, attached the programs
+  and connected to the collector. It then failed at the drop to `nobody`,
+  because `NoNewPrivileges=` withheld `CAP_SETUID`. That directive is
+  removed, and the fix still has to be confirmed on a real start. On other
+  kernels and systemd versions, `PrivateDevices=`,
+  `ProtectKernelTunables=` and `ProtectSystem=strict` could still block
+  tracefs or BPF file-system access during attach. The static checks cannot
+  show this.
 - **Directive support varies by systemd version.** `RestartSteps=` needs
   254. Older versions log a warning and ignore it.
 - **The installer runs as root.** It quotes every path, refuses relative

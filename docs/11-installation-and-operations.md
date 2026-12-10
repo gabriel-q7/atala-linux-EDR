@@ -76,7 +76,7 @@ To keep collecting while the user is logged out, turn on lingering:
 
 ```bash
 cd deployments/arch
-makepkg -si          # builds from the checkout, installs with pacman
+makepkg -sif         # builds from the checkout, installs with pacman
 sudo systemctl enable --now atala-sensor@$(id -u).service
 systemctl --user enable --now atala-collector.service atala-reconcile.service atala-snapshot.timer
 ```
@@ -152,10 +152,14 @@ disable the units first.
 | Symptom | Cause | Recovery |
 |---|---|---|
 | `atala-collector.service` fails at start with `invalid configuration` | Bad edit of `atala.toml` | `atala config validate` names every problem. Fix the file, or move it aside: `mv ~/.config/atala/atala.toml{,.bad}` |
-| Collector: `another collector is already listening on …/sensor.sock` | A second collector, for example a manual `atala events collect` | Stop the other one. Only one collector per user is supported |
+| `atala events collect`: `another collector is already listening on …/sensor.sock` | `atala-collector.service` already runs (expected after installation) | Nothing to do: read events with `atala events`. Run `events collect` by hand only when the service is stopped |
+| `atala events`, `status` or `health`: `the collector is listening …, but no sensor is connected` | The sensor unit is failing or not enabled | `systemctl status atala-sensor@<UID>.service` and `journalctl -u atala-sensor@<UID>.service` show why; see the sensor rows below |
+| `atala events`, `status` or `health`: `no collector is running` | The user units are stopped or not enabled | `systemctl --user enable --now atala-collector.service` |
 | Collector: `… exists and is not this user's socket` | A foreign file at the socket path | Inspect it, then remove it. Atala refuses to replace a file it does not own |
 | A stale socket after a crash | The collector was killed | Nothing to do. The next start replaces a stale socket of its own and closes the sessions left open (`closed N sessions left open by an earlier collector`) |
 | Sensor restarts every few seconds, `cannot connect to collector socket` | The collector is not running, or the user's systemd instance is not running | `systemctl --user status atala-collector.service`. The sensor retries with back-off up to every 2 minutes, so it recovers on its own once the collector is up |
+| Sensor restarts every few seconds, journal: `setuid: EPERM: Operation not permitted` | A unit file from before the fix sets `NoNewPrivileges=yes`, and systemd withholds `CAP_SETUID` | Reinstall, or check that `systemctl cat atala-sensor@<UID>.service` has no `NoNewPrivileges=` line (and no drop-in that adds one) |
+| A fix in the checkout has no effect after `makepkg -si` | Without `-f`, makepkg reinstalls the package file already in `deployments/arch/` | Rebuild with `makepkg -sif`, and compare `systemctl cat atala-sensor@<UID>.service` with `deployments/systemd/` |
 | Sensor exits with status 4 | Unsupported kernel, or a binary without the eBPF object | `atala-sensor probe` and `atala-sensor version`. Rebuild with `build-sensor.sh --release` |
 | Sensor: `collector socket … is owned by a process with uid …, expected …` | Another user's process holds the socket path, or the instance number is wrong | Check the instance number, which must equal the collector user's UID (`id -u <user>`) |
 | `storage` check is `error` in `atala health`: `state directory … is accessible by other users` or `owned by uid …` | Changed permissions or ownership | `chmod 700 ~/.local/state/atala`. Atala refuses to write to a directory that other users can read |
@@ -195,10 +199,13 @@ umask. Finally, it runs the user units' commands in transient
 
 | Unit | Exposure (systemd 262) | Residual risk accepted |
 |---|---|---|
-| `atala-sensor@.service` | 1.8 OK | Root until the drop; `CAP_BPF`, `CAP_PERFMON`, `CAP_DAC_OVERRIDE`, `CAP_SETUID`, `CAP_SETGID` in the bounding set; `bpf` and `perf_event_open` in the system call filter; full `/proc` |
+| `atala-sensor@.service` | 2.0 OK | Root until the drop; no `NoNewPrivileges=` (systemd 262 would withhold `CAP_SETUID`; the sensor sets `no_new_privs` itself after the drop); `CAP_BPF`, `CAP_PERFMON`, `CAP_DAC_OVERRIDE`, `CAP_SETUID`, `CAP_SETGID` in the bounding set; `bpf` and `perf_event_open` in the system call filter; full `/proc` |
 | user units | 5.9 MEDIUM | A user manager cannot create mount namespaces. The units use seccomp-based directives only (`NoNewPrivileges=`, `SystemCallFilter=@system-service`, `RestrictAddressFamilies=AF_UNIX`, `RestrictNamespaces=`, `MemoryDenyWriteExecute=`, `LockPersonality=`, `RestrictRealtime=`), and they run with the user's own privileges |
 
-The sensor unit's hardening has been checked statically, by verify and
-security scoring. It has **not yet been run under systemd**. The KVM guest
-tests start the sensor without systemd, so a booted-guest run of the unit
-remains open ([10-development-roadmap.md](10-development-roadmap.md)).
+The sensor unit was first started under systemd on 2026-12-09, on one
+Manjaro host with systemd 262. It attached its programs and connected to the
+collector, but the drop to `nobody` failed: `NoNewPrivileges=` made systemd
+withhold `CAP_SETUID`. The directive was removed, and the fix still has to be
+confirmed on a real start. The KVM guest tests start the sensor without
+systemd, so a booted-guest run of the unit also remains open
+([10-development-roadmap.md](10-development-roadmap.md)).

@@ -23,13 +23,13 @@ reviews them.
 |---|---|---|
 | `User=` | root, then `nobody` (dropped by the sensor) | the user (user manager) |
 | `CapabilityBoundingSet=` | `CAP_BPF CAP_PERFMON CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID` | n/a (unprivileged) |
-| `NoNewPrivileges=` | yes | yes |
+| `NoNewPrivileges=` | no: systemd 262 would withhold `CAP_SETUID`; the sensor sets `no_new_privs` itself after the drop | yes |
 | `ProtectSystem=` / `ProtectHome=` | strict / read-only | not available in a user manager |
 | `PrivateNetwork=` / `RestrictAddressFamilies=` | yes / `AF_UNIX` | no / `AF_UNIX` |
 | `SystemCallFilter=` | `@system-service bpf perf_event_open` | `@system-service` |
 | `MemoryDenyWriteExecute=`, `LockPersonality=`, `RestrictNamespaces=`, `RestrictRealtime=` | yes | yes |
 | `UMask=` | 0077 | 0077 |
-| Exposure (systemd 262) | 1.8 OK | 5.9 MEDIUM |
+| Exposure (systemd 262) | 2.0 OK | 5.9 MEDIUM |
 
 `make check-units` verifies the units, scores them and runs the user units'
 commands under the same hardening in transient units. The sensor unit has
