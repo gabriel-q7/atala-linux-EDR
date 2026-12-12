@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Atomic Red Team rendering (ADR 0007)
+
+- `automation/testing/run-atomics.sh --render-only` and
+  `make test-atomics-render`: download the ART files pinned in
+  `tests/atomic/curated.toml` (data only, nothing from ART runs on the
+  host), verify every SHA-256, and render each allowlisted atomic into
+  `results/atomic/<UTC>-render/<guid>/` (`attack.sh`, `prereq.sh` when the
+  atomic has prerequisites, `plan.env`, plus `index.json`).
+- `automation/testing/art_render.py` (run with `python3 -I`) refuses
+  excluded or unlisted GUIDs, non-Linux atomics, executors other than
+  `sh`/`bash`, an elevation flag that differs from `curated.toml`,
+  overrides for undeclared inputs, unresolved placeholders, and rendered
+  commands that reach a non-loopback address or match a destructive
+  pattern. All 19 allowlisted atomics render at the pinned commit.
+
 ### Added — Phase 7: stable personal deployment
 
 - Per-user deployment ([ADR 0012](adr/0012-per-user-deployment.md)):

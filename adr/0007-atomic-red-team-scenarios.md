@@ -124,6 +124,11 @@ SHA-256 digests.
 
 1. Write the Bash runner and a `make` target; run the Phase 2 rows of
    `curated.toml` in the KVM guest and record evidence.
+   Done so far: `automation/testing/run-atomics.sh --render-only`
+   (`make test-atomics-render`) fetches the pinned files, verifies their
+   SHA-256 and renders each allowlisted atomic into a reviewable script with
+   `art_render.py` (a small isolated Python step parses the YAML instead of
+   `yq`). Running them in the guest is still to do.
 2. Confirm the guest image has the tools each listed atomic needs
    (`useradd`, `crontab`, `setcap`, `gcc` for T1574.006).
 3. Re-evaluate the "expected" column when Phase 3 (persistence and

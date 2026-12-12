@@ -38,6 +38,7 @@ configuration or loads eBPF programs.**
 | `testing/check-units.sh` | systemd units: `systemd-analyze verify`, exposure thresholds, capability and hardening policy, user units' commands run under their own hardening in transient `systemd-run --user` units (throwaway home); `--no-smoke` (TAP) | no (temporary dirs only) |
 | `testing/test-vm.sh` | Disposable QEMU/KVM overlays, snapshots, isolated command line; `--dry-run`, guarded `revert` | writes `results/vm/` |
 | `testing/test-sensor-vm.sh` | Boots a kernel in KVM with a minimal initramfs and tests `atala-sensor` as root inside the guest (probe, run, storm or e2e mode: storm measures idle CPU/RSS and exec-flood event accounting; e2e runs collector, sensor and detection together); no network, no disk; `--dry-run` | writes `results/vm/sensor-test-*` |
+| `testing/run-atomics.sh` | Curated Atomic Red Team atomics (ADR 0007): downloads the pinned ART files as data, verifies SHA-256, renders each allowlisted atomic into a reviewable script via `testing/art_render.py` (refuses excluded, non-Linux, non-sh/bash, non-loopback or destructive commands); `--render-only` for now, nothing runs on the host | writes `results/atomic/` |
 | `evidence/collect-system-info.sh` | Run metadata JSON | optional file |
 | `evidence/generate-manifest.sh` | Create/verify `manifest.sha256` | writes manifest |
 | `evidence/collect-diagnostics.sh` | eBPF indicators, filtered kernel log, Atala service logs | writes `results/diagnostics/` |

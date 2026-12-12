@@ -1,7 +1,9 @@
 # Curated Atomic Red Team (ART) atomics for Atala VM tests.
 #
 # Decision and rules: adr/0007-atomic-red-team-scenarios.md
-# STATUS: reviewed list only. No runner exists yet and nothing has been run.
+# STATUS: reviewed list. automation/testing/run-atomics.sh --render-only fetches,
+# verifies and renders these atomics; the guest runner does not exist yet and
+# nothing has been run.
 #
 # Only atomics listed under [[atomic]] may be executed, only in a disposable
 # KVM guest, only at the pinned commit below. Revert the VM snapshot after

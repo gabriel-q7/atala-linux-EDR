@@ -67,7 +67,7 @@ check-repo: ## Repository structure, naming, links, JSON/TOML and ADR checks
 	@$(AUTO)/development/check-repo.sh
 
 ##@ Sensor (Phase 2)
-.PHONY: sensor sensor-check sensor-probe test-sensor-vm test-sensor-storm test-sensor-e2e
+.PHONY: sensor sensor-check sensor-probe test-sensor-vm test-sensor-storm test-sensor-e2e test-atomics-render
 sensor: ## Build the eBPF object and embed it in atala-sensor (nightly + bpf-linker)
 	@$(AUTO)/development/build-sensor.sh
 
@@ -87,6 +87,9 @@ test-sensor-storm: ## Event-loss and sensor CPU/RSS test in a KVM guest (needs m
 test-sensor-e2e: ## Sensor -> collector -> detect in a KVM guest (needs make sensor)
 	@cargo build --quiet --locked -p atala
 	@$(AUTO)/testing/test-sensor-vm.sh --mode e2e
+
+test-atomics-render: ## Fetch, verify and render the curated ART atomics for review (runs nothing)
+	@$(AUTO)/testing/run-atomics.sh --render-only
 
 ##@ Tests and evidence
 .PHONY: test test-unit test-automation test-quick test-security test-quality test-performance test-integration
