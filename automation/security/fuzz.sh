@@ -100,11 +100,18 @@ extra_dirs() {
   esac
 }
 
+# Build for the host's own target. cargo-fuzz otherwise uses the triple it
+# was compiled for: a musl build of cargo-fuzz (as some installers ship)
+# would target x86_64-unknown-linux-musl, where AddressSanitizer cannot run.
+host="$(rustc +nightly -vV | sed -n 's/^host: //p')"
+[[ -n "${host}" ]] || die "${EXIT_FAILURE}" "Cannot read the host target from rustc +nightly -vV"
+log_info "Fuzz target triple: ${host}"
+
 # cargo fuzz build takes one target or none (all).
 build_args=()
 ((${#targets[@]} == 1)) && build_args=("${targets[0]}")
 log_info "Building fuzz targets"
-if ! cargo +nightly fuzz build --fuzz-dir fuzz "${build_args[@]}" >"${APPSEC_OUT}/build.log" 2>&1; then
+if ! cargo +nightly fuzz build --fuzz-dir fuzz --target "${host}" "${build_args[@]}" >"${APPSEC_OUT}/build.log" 2>&1; then
   appsec_fail fuzz-build "see build.log"
   appsec_finish "Fuzzing"
 fi
@@ -128,7 +135,7 @@ for t in "${targets[@]}"; do
 
   before="$(find "fuzz/artifacts/${t}" -type f | sort)"
   rc=0
-  cargo +nightly fuzz run --fuzz-dir fuzz "${t}" "${corpus[@]}" -- "${libfuzzer[@]}" \
+  cargo +nightly fuzz run --fuzz-dir fuzz --target "${host}" "${t}" "${corpus[@]}" -- "${libfuzzer[@]}" \
     >"${APPSEC_OUT}/${t}.log" 2>&1 || rc=$?
   new="$(comm -13 <(printf '%s\n' "${before}") <(find "fuzz/artifacts/${t}" -type f | sort) | grep . || true)"
 
@@ -141,9 +148,9 @@ for t in "${targets[@]}"; do
     mkdir -p "${APPSEC_OUT}/crashes/${t}"
     while IFS= read -r f; do
       cp -- "${f}" "${APPSEC_OUT}/crashes/${t}/"
-      log_error "  crash input: ${f}  (replay: cargo +nightly fuzz run --fuzz-dir fuzz ${t} ${f})"
+      log_error "  crash input: ${f}  (replay: cargo +nightly fuzz run --fuzz-dir fuzz --target ${host} ${t} ${f})"
       appsec_annotate error "fuzz/fuzz_targets/${t}.rs" 1 "fuzz: ${t} crashed" \
-        "Crash input $(basename -- "${f}") is in the uploaded report (crashes/${t}/). Replay: cargo +nightly fuzz run --fuzz-dir fuzz ${t} <input>"
+        "Crash input $(basename -- "${f}") is in the uploaded report (crashes/${t}/). Replay: cargo +nightly fuzz run --fuzz-dir fuzz --target ${host} ${t} <input>"
     done <<<"${new}"
   fi
   grep -m 3 -E 'panicked at|ERROR: (libFuzzer|AddressSanitizer)' "${APPSEC_OUT}/${t}.log" | sed 's/^/  /' >&2 || true

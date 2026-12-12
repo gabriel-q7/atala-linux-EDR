@@ -8,7 +8,7 @@
 # and the version's CHANGELOG section as notes. The tag must equal
 # "v" + the version in Cargo.toml (automation/release/check-version.sh).
 #
-#   git tag -a v0.1.0 -m "Atala Linux 0.1.0" && git push origin v0.1.0
+#   git tag -a v0.1.1 -m "Atala Linux 0.1.1" && git push origin v0.1.1
 
 name: release
 

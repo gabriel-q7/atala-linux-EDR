@@ -104,6 +104,11 @@ git push origin main vX.Y.Z
   (1.7 MB), two builds from the same commit had identical SHA-256, and
   `install.sh install --destdir` from the extracted archive staged the 13
   expected files without building.
+- First tag: the `v0.1.0` release run failed in the fuzz job (the CI's
+  musl build of cargo-fuzz defaulted to the musl target, which ASan
+  rejects), so nothing was published. `fuzz.sh` now passes the host triple
+  and 0.1.1 is the first published release; a failed tag is never moved,
+  a new patch version supersedes it.
 
 ## Risks
 

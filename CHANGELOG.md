@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-12
+
+Supersedes 0.1.0: the `v0.1.0` tag exists but its release run failed in
+the fuzz job, so no 0.1.0 release was published.
+
+### Fixed — fuzz job in release runs
+
+- `automation/security/fuzz.sh` passes the host triple (`--target`) to
+  `cargo fuzz build` and `cargo fuzz run`. The CI's prebuilt cargo-fuzz is
+  a musl build and defaults to `x86_64-unknown-linux-musl`, where the
+  AddressSanitizer refuses a statically linked libc and nightly has no
+  `core` for that target; every target failed to build.
+
 ### Changed — AppSec weekly, releases only from tags
 
 - The `appsec` workflow (secrets, SAST, SCA) no longer runs on every push
@@ -578,5 +591,6 @@ First tagged release ([ADR 0014](docs/adr/0014-versioning-and-releases.md)).
 - Disposable QEMU/KVM test VM tooling with isolated defaults.
 - Automation behaviour test suite (TAP).
 
-[Unreleased]: https://github.com/gabriel-q7/atala-linux-EDR/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/gabriel-q7/atala-linux-EDR/releases/tag/v0.1.0
+[Unreleased]: https://github.com/gabriel-q7/atala-linux-EDR/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/gabriel-q7/atala-linux-EDR/releases/tag/v0.1.1
+[0.1.0]: https://github.com/gabriel-q7/atala-linux-EDR/tree/v0.1.0
