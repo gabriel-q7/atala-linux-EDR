@@ -15,6 +15,18 @@ and notify the user:
 Observe → Collect → Normalize → Analyze → Alert
 ```
 
+### Why "Atala"?
+
+*Atala* is short for **atalaia**, the Portuguese word for a watchtower and
+for the sentinel who keeps watch from it. Coastal and border towns once
+posted an *atalaia* on high ground to spot danger early and raise the alarm
+before it arrived.
+
+That is the job this project does for a Linux workstation: it stands watch,
+notices what changes, and warns you. Like a sentinel, it observes and reports
+but does not act on its own: it never kills processes, blocks connections or
+changes your files.
+
 > **Project status: Phase 7 (stable personal deployment).**
 > Atala takes on-demand, read-only inventories (Phase 1) and records runtime
 > events from an eBPF sensor (Phase 2, validated in a KVM guest on kernel
