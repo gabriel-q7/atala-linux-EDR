@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/atala-banner.png" alt="Atala Linux EDR: Rust crab mascot holding a Linux shield, surrounded by feature badges" width="100%">
+</p>
+
 # Atala Linux
 
 **Lightweight Personal Endpoint Detection and Response for Linux.**
