@@ -155,5 +155,5 @@ Serialization on the sensor socket: JSON frames vs. a binary encoding.
 4. Done for the same guest: the idle sensor used 0.17 % of one CPU over
    18 s, and 0.71 % over a 30 s run that included the flood. Collector
    write rate: see
-   [06-performance-requirements.md](../docs/06-performance-requirements.md).
+   [06-performance-requirements.md](../06-performance-requirements.md).
    Not yet done: the 30-minute idle protocol, and other kernels.

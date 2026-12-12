@@ -1,6 +1,6 @@
 # 7. Detection Strategy
 
-> **[Implemented]** in Phase 4 ([ADR 0009](../adr/0009-detection-engine.md)):
+> **[Implemented]** in Phase 4 ([ADR 0009](adr/0009-detection-engine.md)):
 > 29 deterministic rules (26 signal, 3 correlation), explainable scores,
 > deduplicated alerts, `atala detect`, `atala alerts`, `atala rules`.
 > Checked with synthetic fixtures and an end-to-end CLI test only. Atala
@@ -77,7 +77,7 @@ records, the rule's rationale and its documented benign causes.
   time.
 - Optional desktop notifications (off by default) announce new alerts at or
   above `alerts.notify_min_severity`, at most 5 per run
-  ([ADR 0010](../adr/0010-cli-inspection-notifications.md)).
+  ([ADR 0010](adr/0010-cli-inspection-notifications.md)).
 - `atala alerts --rule ID --since 24h` filters the list; `atala events show
   ID` shows an event with its process context and the alerts citing it.
 
@@ -140,7 +140,7 @@ the unit tests run them; they check rule logic only.
 
 ### Benign scenarios [Implemented, Phase 6]
 
-Design: [ADR 0011](../adr/0011-security-performance-validation.md).
+Design: [ADR 0011](adr/0011-security-performance-validation.md).
 
 [tests/scenarios/benign/](../tests/scenarios/benign/) holds seven scenarios
 of ordinary desktop activity (75 facts). They are written as facts, the
@@ -190,6 +190,6 @@ false-positive rate over days of normal use is still open.
 ### Attack scenarios [Planned]
 
 The curated Atomic Red Team atomics
-([ADR 0007](../adr/0007-atomic-red-team-scenarios.md)), with expected rule
+([ADR 0007](adr/0007-atomic-red-team-scenarios.md)), with expected rule
 ids in `expect_phase4`, still have to be run in a VM. Results will be
 reported for those atomics only, never as a general detection rate.

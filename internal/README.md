@@ -1,7 +1,7 @@
 # internal/ — `atala-core`
 
 Library crate with all Atala logic. The `atala` CLI (`cmd/atala`) only parses
-arguments and renders output. Per [ADR 0001](../adr/0001-implementation-language.md)
+arguments and renders output. Per [ADR 0001](../docs/adr/0001-implementation-language.md)
 the code is Rust; `unsafe` is forbidden.
 
 ## Implemented modules (Phases 1–4)
@@ -38,7 +38,7 @@ length-prefixed JSON framing ([`frame`](protocol/src/frame.rs)),
 ([`tracefs`](protocol/src/tracefs.rs)) and the kernel probe
 ([`kernel`](protocol/src/kernel.rs)).
 
-Phase 5 ([ADR 0010](../adr/0010-cli-inspection-notifications.md)):
+Phase 5 ([ADR 0010](../docs/adr/0010-cli-inspection-notifications.md)):
 [`notify`](src/notify/mod.rs) selects new alerts and sends desktop
 notifications through a minimal D-Bus client ([`notify/dbus`](src/notify/dbus.rs));
 [`rule_state`](src/rule_state.rs) stores rules disabled with

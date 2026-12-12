@@ -1,5 +1,5 @@
 # Root filesystem of the disposable KVM guest that runs curated Atomic Red
-# Team atomics (adr/0007-atomic-red-team-scenarios.md).
+# Team atomics (docs/adr/0007-atomic-red-team-scenarios.md).
 #
 # Docker only BUILDS this filesystem. Nothing here runs as a container
 # workload: build-art-rootfs.sh exports it, packs it into an initramfs and

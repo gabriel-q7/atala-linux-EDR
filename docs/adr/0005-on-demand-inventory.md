@@ -9,7 +9,7 @@
 Phase 1 delivers read-only inventory (processes, accounts, systemd units,
 packages, sockets, sensitive-file metadata), an initial baseline and SQLite
 persistence. The proposed architecture
-([03-system-architecture.md](../docs/03-system-architecture.md)) has an
+([03-system-architecture.md](../03-system-architecture.md)) has an
 unprivileged daemon `atalad`, but its first real need is receiving events
 from the eBPF sensor, which arrives in Phase 2. The roadmap asked whether
 Phase 1 needs a daemon at all.

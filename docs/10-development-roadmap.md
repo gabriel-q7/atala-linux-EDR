@@ -38,7 +38,7 @@ persistence locations are compared in Phase 3), periodic collection
 
 ## Phase 2 — Runtime event collection [Implemented]
 
-Design: [ADR 0006](../adr/0006-sensor-design.md).
+Design: [ADR 0006](adr/0006-sensor-design.md).
 
 - `atala-sensor` with kernel capability discovery (`probe`, file-based,
   validated as root in a KVM guest).
@@ -61,7 +61,7 @@ Rust-vs-C comparison from ADR 0002 (not done).
 
 ## Phase 3 — Persistence and integrity monitoring [Implemented]
 
-Design: [ADR 0008](../adr/0008-persistence-integrity-monitoring.md).
+Design: [ADR 0008](adr/0008-persistence-integrity-monitoring.md).
 
 - `atala reconcile`: scan of a fixed catalogue of persistence locations and
   comparison with the stored state.
@@ -86,7 +86,7 @@ on other hosts.
 
 ## Phase 4 — Detection engine [Implemented]
 
-See [ADR 0009](../adr/0009-detection-engine.md) and
+See [ADR 0009](adr/0009-detection-engine.md) and
 [07-detection-strategy.md](07-detection-strategy.md).
 
 - Declarative TOML rule format with load-time validation (unknown keys and
@@ -113,7 +113,7 @@ days of normal use, and `atala detect` cost with a week of events.
 
 ## Phase 5 — CLI and notifications [Implemented]
 
-See [ADR 0010](../adr/0010-cli-inspection-notifications.md).
+See [ADR 0010](adr/0010-cli-inspection-notifications.md).
 
 - **Event and alert inspection.**
   - `atala events` shows ids.
@@ -145,7 +145,7 @@ of use.
 
 ## Phase 6 — Security and performance validation [Implemented]
 
-See [ADR 0011](../adr/0011-security-performance-validation.md).
+See [ADR 0011](adr/0011-security-performance-validation.md).
 
 - **Privilege review.**
   - [04-security-model.md](04-security-model.md) §4.5.1 records what each
@@ -188,7 +188,7 @@ Still open:
 
 ## Phase 7 — Stable personal deployment [Implemented]
 
-Design: [ADR 0012](../adr/0012-per-user-deployment.md). Guide:
+Design: [ADR 0012](adr/0012-per-user-deployment.md). Guide:
 [11-installation-and-operations.md](11-installation-and-operations.md).
 
 - **Native installation.**

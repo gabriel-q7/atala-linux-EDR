@@ -9,7 +9,7 @@
 ## Context
 
 Two channels are needed (see
-[03-system-architecture.md](../docs/03-system-architecture.md)):
+[03-system-architecture.md](../03-system-architecture.md)):
 
 1. `atala-sensor` (privileged) → `atalad` (unprivileged): high-rate event
    stream with drop counters.
@@ -96,5 +96,5 @@ gRPC and TCP are rejected (dependencies, network exposure).
    does not exist yet; its tests come with it.
 3. Throughput measured for the user-space path with `atala-loadgen`
    (`measure-ingest.sh`; numbers in
-   [06-performance-requirements.md](../docs/06-performance-requirements.md)).
+   [06-performance-requirements.md](../06-performance-requirements.md)).
    A coverage-guided fuzzer is still not set up.

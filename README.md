@@ -14,24 +14,24 @@ Observe → Collect → Normalize → Analyze → Alert
 > **Project status: Phase 7 (stable personal deployment).**
 > Atala takes on-demand, read-only inventories (Phase 1) and records runtime
 > events from an eBPF sensor (Phase 2, validated in a KVM guest on kernel
-> 6.12 only; see [ADR 0006](adr/0006-sensor-design.md)). Phase 3 adds
+> 6.12 only; see [ADR 0006](docs/adr/0006-sensor-design.md)). Phase 3 adds
 > `atala reconcile`: a periodic scan of persistence locations (systemd,
 > autostart, shell startup, cron, SSH keys, sensitive configuration) and of
 > executables against the package database. It records what changed
-> ([ADR 0008](adr/0008-persistence-integrity-monitoring.md)). Phase 4 adds
+> ([ADR 0008](docs/adr/0008-persistence-integrity-monitoring.md)). Phase 4 adds
 > `atala detect`: 29 declarative rules evaluate stored events, changes and
 > the newest snapshot against the baseline, and raise explainable,
-> deduplicated alerts ([ADR 0009](adr/0009-detection-engine.md)). Detection
+> deduplicated alerts ([ADR 0009](docs/adr/0009-detection-engine.md)). Detection
 > runs on demand and after each reconciliation, not in real time, and has
 > been checked with synthetic fixtures only. Phase 5 adds event inspection,
 > rule enable/disable, `atala diagnostics` and optional desktop
-> notifications, off by default ([ADR 0010](adr/0010-cli-inspection-notifications.md)).
+> notifications, off by default ([ADR 0010](docs/adr/0010-cli-inspection-notifications.md)).
 > Phase 6 adds a privilege review enforced by static checks, IPC hostile-input
 > and event-loss tests, resource measurements and a benign-scenario
-> false-positive corpus ([ADR 0011](adr/0011-security-performance-validation.md)).
+> false-positive corpus ([ADR 0011](docs/adr/0011-security-performance-validation.md)).
 > Phase 7 makes it installable: hardened systemd units per monitored user,
 > an installer, an Arch/Manjaro package, configuration commands and an
-> operations and recovery guide ([ADR 0012](adr/0012-per-user-deployment.md)).
+> operations and recovery guide ([ADR 0012](docs/adr/0012-per-user-deployment.md)).
 > `atala status` says what is active.
 > Atala does not, and will never claim to, detect every threat or provide
 > complete protection.
@@ -183,7 +183,7 @@ change them with `sudo systemctl restart atala-sensor@<UID>.service`.
 > The sensor unit's first real start under systemd failed at the privilege
 > drop. The cause, `NoNewPrivileges=`, is fixed, and the fix still needs
 > confirming on a real start
-> ([ADR 0012](adr/0012-per-user-deployment.md)). If
+> ([ADR 0012](docs/adr/0012-per-user-deployment.md)). If
 > `journalctl -u atala-sensor@<UID>.service` shows `setuid: EPERM`, reinstall.
 
 ## Quick start (development)
@@ -274,7 +274,7 @@ only inside a disposable KVM guest.
 | Path | Purpose |
 |---|---|
 | [docs/](docs/) | Project documentation (overview → roadmap) |
-| [adr/](adr/README.md) | Architecture Decision Records |
+| [docs/adr/](docs/adr/README.md) | Architecture Decision Records |
 | [cmd/atala/](cmd/atala/) | `atala` CLI crate |
 | [internal/](internal/README.md) | `atala-core` library: config, inventory, collector, storage, health; `internal/protocol` event schema and IPC |
 | [sensor/](sensor/README.md) | eBPF sensor: programs, shared layout, `atala-sensor` loader |
@@ -283,7 +283,7 @@ only inside a disposable KVM guest.
 | [deployments/](deployments/README.md) | Installer, systemd units, Arch package, virtualization notes |
 | [automation/](automation/README.md) | Bash automation |
 | [tests/](tests/README.md) | Test conventions and suites |
-| [compatibility/](compatibility/README.md) | Kernel and distribution matrices |
+| [docs/compatibility/](docs/compatibility/README.md) | Kernel and distribution matrices |
 | [results/](results/README.md) | Generated evidence (git-ignored) |
 | [reports/](reports/README.md) | Report templates |
 
@@ -306,4 +306,4 @@ only inside a disposable KVM guest.
 Apache License 2.0; see [LICENSE](LICENSE). Future eBPF kernel programs are
 expected to be dual-licensed (GPL-2.0 OR MIT) because the kernel requires a
 GPL-compatible license for many BPF helpers; see
-[ADR 0002](adr/0002-ebpf-framework.md).
+[ADR 0002](docs/adr/0002-ebpf-framework.md).

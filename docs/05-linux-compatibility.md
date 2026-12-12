@@ -30,7 +30,7 @@ field offsets from tracefs (ADR 0006). Loading has been validated on kernel
 
 These tiers are **[Unvalidated]**: they come from kernel documentation and
 release history, not from Atala tests. The kernel matrix in
-[compatibility/kernel-matrix.md](../compatibility/kernel-matrix.md) records
+[compatibility/kernel-matrix.md](compatibility/kernel-matrix.md) records
 what has actually been observed.
 
 ## 5.3 Feature dependencies

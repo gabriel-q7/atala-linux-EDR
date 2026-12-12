@@ -1,4 +1,4 @@
-# compatibility/
+# docs/compatibility/
 
 Observed compatibility of Atala across kernels and distributions.
 
@@ -10,7 +10,7 @@ Observed compatibility of Atala across kernels and distributions.
 
 - A row records **observations with a date and evidence reference**, never
   expectations. Expected support lives in
-  [docs/05-linux-compatibility.md](../docs/05-linux-compatibility.md).
+  [docs/05-linux-compatibility.md](../05-linux-compatibility.md).
 - Levels of evidence:
   - **indicator** — from `discover-host.sh` (no BPF loaded);
   - **loaded** — a test program loaded and attached in a VM;

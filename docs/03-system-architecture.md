@@ -3,7 +3,7 @@
 > Sections 3.1 and 3.2 describe the deployment as implemented in Phase 7
 > (ADR 0012). The rest, except Section 3.6, is the **[Proposed]** design
 > recorded before the prototypes, kept for direction. Section 3.6 records
-> what is implemented. Decisions are tracked in [ADRs](../adr/README.md).
+> what is implemented. Decisions are tracked in [ADRs](adr/README.md).
 
 ## 3.1 Overview
 
@@ -93,7 +93,7 @@ Command-line arguments and environment variables are excluded by default
 Directory names follow the layout requested for the repository. How they map
 to Rust crates and modules is described in
 [internal/README.md](../internal/README.md) and decided in
-[ADR 0001](../adr/0001-implementation-language.md).
+[ADR 0001](adr/0001-implementation-language.md).
 
 | Directory | Planned content |
 |---|---|

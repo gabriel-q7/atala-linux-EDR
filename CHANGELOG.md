@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed — repository layout
+
+- ADRs moved from `adr/` to `docs/adr/`, and the observed compatibility
+  matrices from `compatibility/` to `docs/compatibility/`, next to the
+  design documents they complement. Links, script comments and
+  `check-repo.sh` follow the new paths.
+- `graphify-out/` no longer tracks the per-run state of the daily graph
+  update (lock, stamp, log, pending labels); `.gitignore` lists them and
+  loses a duplicated `deployments/arch` block.
+
 ### Added — Atomic Red Team atomics in a KVM guest (ADR 0007)
 
 - `automation/testing/run-atomics.sh` and `make test-atomics` run each
@@ -63,7 +73,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added — Phase 7: stable personal deployment
 
-- Per-user deployment ([ADR 0012](adr/0012-per-user-deployment.md)):
+- Per-user deployment ([ADR 0012](docs/adr/0012-per-user-deployment.md)):
   - `deployments/systemd/atala-sensor@.service`, a system unit whose
     instance is the monitored user's UID. It runs as root with
     `CAP_BPF CAP_PERFMON CAP_DAC_OVERRIDE CAP_SETUID CAP_SETGID`, then drops

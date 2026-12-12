@@ -60,7 +60,7 @@ How history is stored:
   new eBPF programs. File-write events can still be added to the sensor
   later; reconciliation would remain the safety net for changes made while
   Atala was not running.
-- **Fixed catalogue** ([`targets.rs`](../internal/src/watch/targets.rs))
+- **Fixed catalogue** ([`targets.rs`](../../internal/src/watch/targets.rs))
   plus `inventory.sensitive_paths`, in seven categories: `systemd_system`
   (units, `*.wants/` links, drop-ins, generators), `systemd_user`,
   `autostart`, `shell_startup`, `cron` (and `at`), `ssh_keys`,
@@ -146,7 +146,7 @@ How history is stored:
 
 - An attacker with root can edit the package database or Atala's own
   database. Both are inputs that root controls; detecting that is out of
-  scope (see [04-security-model.md](../docs/04-security-model.md)).
+  scope (see [04-security-model.md](../04-security-model.md)).
 - First scan on one host: about 3 s and 3,259 files hashed; the next scan
   took 0.7 s, all from the cache (2026-12-06, Manjaro, pacman, 3,824
   executables, 5,076 entries). One machine, not a benchmark.
@@ -158,9 +158,9 @@ How history is stored:
 ## Validation still required
 
 1. Run the persistence atomics in
-   [tests/atomic/curated.toml](../tests/atomic/curated.toml) in a VM and
+   [tests/atomic/curated.toml](../../tests/atomic/curated.toml) in a VM and
    compare with `expect_phase3` (no runner yet, see ADR 0007).
 2. dpkg on a real Debian or Ubuntu system (fixtures only so far).
 3. Measure reconcile cost against
-   [06-performance-requirements.md](../docs/06-performance-requirements.md)
+   [06-performance-requirements.md](../06-performance-requirements.md)
    on more than one host.

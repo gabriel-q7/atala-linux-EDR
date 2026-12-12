@@ -1,6 +1,6 @@
 # 11 — Installation and Operations
 
-Status: **[Implemented]** (Phase 7). Design: [ADR 0012](../adr/0012-per-user-deployment.md).
+Status: **[Implemented]** (Phase 7). Design: [ADR 0012](adr/0012-per-user-deployment.md).
 
 This guide covers installing Atala on one machine, configuring it, upgrading,
 removing it, and recovering from the failures it is known to have. Atala

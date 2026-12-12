@@ -6,11 +6,11 @@
 
 ## Context
 
-[08-testing-strategy.md](../docs/08-testing-strategy.md) requires synthetic
+[08-testing-strategy.md](../08-testing-strategy.md) requires synthetic
 "suspicious" scenarios to be benign imitations, run only in disposable VMs
 and documented in `tests/fixtures/`. Phase 4 needs a trigger scenario for
 every rule, and Phase 6 needs a repeatable set for detection-quality
-evaluation ([07-detection-strategy.md](../docs/07-detection-strategy.md)
+evaluation ([07-detection-strategy.md](../07-detection-strategy.md)
 §7.6).
 
 [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) (ART,
@@ -60,7 +60,7 @@ What Atala can observe today (Phases 1–2):
 scenarios under these rules:
 
 - **Allowlist only.** Atomics run only if listed in
-  [tests/atomic/curated.toml](../tests/atomic/curated.toml), by GUID, at
+  [tests/atomic/curated.toml](../../tests/atomic/curated.toml), by GUID, at
   the ART commit pinned there. Upgrading the pin requires re-reviewing every
   listed atomic's command, prerequisites and payload files.
 - **Benign payloads only.** An atomic is excluded if it destroys or

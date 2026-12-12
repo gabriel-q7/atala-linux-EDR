@@ -102,7 +102,7 @@ What `atala diagnostics` contains:
   It leaves out event contents, alert subjects, inventory records, allowlist
   subjects, command lines, the hostname and user names. Every occurrence of
   the home directory becomes `~`. It writes nothing.
-- **Notifications** ([internal/src/notify](../internal/src/notify/mod.rs)).
+- **Notifications** ([internal/src/notify](../../internal/src/notify/mod.rs)).
   - When `alerts.desktop_notifications = true`, every detection run (from
     `atala detect` or `atala reconcile`) notifies about its **new** alerts
     at or above `alerts.notify_min_severity` (default `medium`).

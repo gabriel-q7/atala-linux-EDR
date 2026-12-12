@@ -1,6 +1,6 @@
 # rules/
 
-Detection rules. **[Implemented]** in Phase 4 ([ADR 0009](../adr/0009-detection-engine.md)).
+Detection rules. **[Implemented]** in Phase 4 ([ADR 0009](../docs/adr/0009-detection-engine.md)).
 
 Each file holds one rule. Files are embedded in the `atala` binary at build
 time; a unit test fails if a file here is missing from

@@ -64,7 +64,7 @@ problems (see ADR 0002); cilium/ebpf is the most mature alternative.
 Repository layout note: the directory names `cmd/` and `internal/` were
 requested by the project brief and are kept. In Rust they map to the CLI
 crate (`cmd/atala`) and to modules or crates under `internal/`, created only
-when there is code for them (see [internal/README.md](../internal/README.md)).
+when there is code for them (see [internal/README.md](../../internal/README.md)).
 
 ## Consequences
 

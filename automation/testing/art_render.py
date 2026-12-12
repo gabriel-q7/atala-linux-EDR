@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Render allowlisted Atomic Red Team atomics into reviewable shell scripts.
 
-Decision and rules: adr/0007-atomic-red-team-scenarios.md.
+Decision and rules: docs/adr/0007-atomic-red-team-scenarios.md.
 
 This program only reads data: tests/atomic/curated.toml and the pinned ART
 files in a cache directory. It never executes anything from ART. It refuses

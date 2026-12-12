@@ -33,7 +33,7 @@
 
 ## 4.4 Privilege separation [Implemented, Phase 7]
 
-Per-user deployment ([ADR 0012](../adr/0012-per-user-deployment.md)). The
+Per-user deployment ([ADR 0012](adr/0012-per-user-deployment.md)). The
 planned system daemon `atalad` and its `atala` group were withdrawn.
 
 | Component | Runs as | Capabilities | Can access |
@@ -89,7 +89,7 @@ operations, no XDP/TC programs that drop packets).
 
 ### Phase 3 persistence and integrity [Implemented]
 
-Design: [ADR 0008](../adr/0008-persistence-integrity-monitoring.md).
+Design: [ADR 0008](adr/0008-persistence-integrity-monitoring.md).
 
 - `atala reconcile` runs as the invoking user, needs no privileges and
   runs no helper programs. It reads only the fixed catalogue of
@@ -114,7 +114,7 @@ Design: [ADR 0008](../adr/0008-persistence-integrity-monitoring.md).
 
 ### Phase 2 runtime events [Implemented]
 
-Design and rationale: [ADR 0006](../adr/0006-sensor-design.md).
+Design and rationale: [ADR 0006](adr/0006-sensor-design.md).
 
 - **eBPF programs** (`sensor/ebpf`): four tracepoint programs only
   (`sched_process_exec`, `sched_process_fork`, `sched_process_exit`,
@@ -158,7 +158,7 @@ Design and rationale: [ADR 0006](../adr/0006-sensor-design.md).
 
 ## 4.5.1 Privilege review (Phase 6) [Implemented]
 
-Design: [ADR 0011](../adr/0011-security-performance-validation.md). Reviewed
+Design: [ADR 0011](adr/0011-security-performance-validation.md). Reviewed
 on 2026-12-07 against the code, not the plans in 4.4: `atalad` and the
 systemd deployment do not exist yet (Phase 7).
 
@@ -223,7 +223,7 @@ Phase 7 deployment is reviewed in §4.5.2.
 
 ## 4.5.2 Deployment privileges (Phase 7) [Implemented]
 
-Design: [ADR 0012](../adr/0012-per-user-deployment.md). Reviewed on
+Design: [ADR 0012](adr/0012-per-user-deployment.md). Reviewed on
 2026-12-09 against `deployments/`. `automation/testing/check-units.sh` keeps
 it true.
 
@@ -280,7 +280,7 @@ Findings:
 
 ## 4.6 IPC security [Proposed]
 
-Decided in [ADR 0003](../adr/0003-local-ipc.md):
+Decided in [ADR 0003](adr/0003-local-ipc.md):
 
 - Unix domain sockets in `/run/atala/` (filesystem permissions apply), never
   abstract-namespace sockets.

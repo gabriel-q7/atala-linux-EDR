@@ -68,17 +68,17 @@ REQUIRED=(
   docs/07-detection-strategy.md docs/08-testing-strategy.md docs/09-privacy-policy.md
   docs/10-development-roadmap.md docs/11-installation-and-operations.md
   deployments/install.sh deployments/arch/PKGBUILD deployments/systemd/atala-sensor@.service
-  adr/README.md adr/0001-implementation-language.md adr/0002-ebpf-framework.md
-  adr/0003-local-ipc.md adr/0004-storage-engine.md
+  docs/adr/README.md docs/adr/0001-implementation-language.md docs/adr/0002-ebpf-framework.md
+  docs/adr/0003-local-ipc.md docs/adr/0004-storage-engine.md
   cmd/atala/Cargo.toml cmd/atala/src/main.rs internal/Cargo.toml internal/src/lib.rs
-  adr/0005-on-demand-inventory.md adr/0006-sensor-design.md adr/0007-atomic-red-team-scenarios.md
+  docs/adr/0005-on-demand-inventory.md docs/adr/0006-sensor-design.md docs/adr/0007-atomic-red-team-scenarios.md
   internal/protocol/Cargo.toml internal/protocol/src/lib.rs
   sensor/common/Cargo.toml sensor/common/src/lib.rs
   sensor/ebpf/Cargo.toml sensor/ebpf/src/main.rs
   sensor/rust/Cargo.toml sensor/rust/src/main.rs
   internal/README.md sensor/README.md rules/README.md configs/atala.example.toml
   deployments/README.md automation/README.md tests/README.md
-  compatibility/README.md compatibility/kernel-matrix.md compatibility/distribution-matrix.md
+  docs/compatibility/README.md docs/compatibility/kernel-matrix.md docs/compatibility/distribution-matrix.md
   results/README.md reports/README.md
   reports/templates/test-report.md reports/templates/security-report.md reports/templates/benchmark-report.md
 )
@@ -164,7 +164,7 @@ done
 before="${failures}"
 SECTIONS=("## Context" "## Considered options" "## Evaluation criteria" "## Decision"
   "## Consequences" "## Risks" "## Validation still required")
-mapfile -t adrs < <(find adr -name '[0-9][0-9][0-9][0-9]-*.md' | sort)
+mapfile -t adrs < <(find docs/adr -name '[0-9][0-9][0-9][0-9]-*.md' | sort)
 for a in "${adrs[@]}"; do
   for sec in "${SECTIONS[@]}"; do
     grep -qF -- "${sec}" "${a}" || fail "adr: ${a}: missing section '${sec}'"

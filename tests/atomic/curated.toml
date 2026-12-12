@@ -1,6 +1,6 @@
 # Curated Atomic Red Team (ART) atomics for Atala VM tests.
 #
-# Decision and rules: adr/0007-atomic-red-team-scenarios.md
+# Decision and rules: docs/adr/0007-atomic-red-team-scenarios.md
 # STATUS: reviewed list, run in the KVM guest by automation/testing/run-atomics.sh
 # (make test-atomics). First full run 2026-12-12; results and findings are
 # recorded in ADR 0007, "Validation still required".

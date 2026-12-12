@@ -67,9 +67,9 @@ Correlation:
 
 ## Decision
 
-- **Rule files.** Rules are TOML files in [rules/](../rules/README.md), one
+- **Rule files.** Rules are TOML files in [rules/](../../rules/README.md), one
   rule per file, embedded in the binary at build time
-  ([builtin.rs](../internal/src/detect/builtin.rs)).
+  ([builtin.rs](../../internal/src/detect/builtin.rs)).
   - Each rule has an id, a title, a category, a description, a rationale,
     `false_positives` (what is normal), optional ATT&CK ids, a score, and
     test fixtures.
@@ -79,7 +79,7 @@ Correlation:
     `detection.disabled_rules` and `[[detection.allow]]`.
 - **Facts.** Stored records become facts. Each fact has a source (`event`,
   `change` or `baseline`), a time, a subject (a path or an inventory key)
-  and string fields ([facts.rs](../internal/src/detect/facts.rs)).
+  and string fields ([facts.rs](../../internal/src/detect/facts.rs)).
   - Events add process lineage: the parent's executable path, learned from
     exec events of the same sensor session. A parent that started before
     the session is unknown.
@@ -166,11 +166,11 @@ Correlation:
   `integrity.modified-executable` or to SSH keys.
 - **An attacker with root** can edit Atala's database or the package
   database. This is out of scope, as before (see
-  [04-security-model.md](../docs/04-security-model.md)).
+  [04-security-model.md](../04-security-model.md)).
 
 ## Validation still required
 
-1. Run the curated atomics ([tests/atomic/curated.toml](../tests/atomic/curated.toml))
+1. Run the curated atomics ([tests/atomic/curated.toml](../../tests/atomic/curated.toml))
    in a VM with the sensor and compare the alerts with `expect_phase4`
    (no runner yet, see ADR 0007).
 2. Measure false positives over days of normal use on a workstation, and

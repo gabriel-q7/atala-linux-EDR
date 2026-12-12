@@ -74,7 +74,7 @@ Policy constraints, regardless of framework:
   or clang (C programs). Both require installing tools with user approval.
 - Kernel BTF (`/sys/kernel/btf/vmlinux`) becomes a hard requirement for the
   sensor; hosts without it fall back to inventory-only mode (see
-  [05-linux-compatibility.md](../docs/05-linux-compatibility.md)).
+  [05-linux-compatibility.md](../05-linux-compatibility.md)).
 - The sensor crate isolates all Aya usage so the rest of the workspace does
   not depend on it.
 

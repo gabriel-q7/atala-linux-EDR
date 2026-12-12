@@ -36,13 +36,12 @@
 *~
 .DS_Store
 
-# Local tooling caches
+# Local tooling caches and per-run state of the daily graphify update
 /graphify-out/cache/
-
-# makepkg output (deployments/arch)
-/deployments/arch/src/
-/deployments/arch/pkg/
-/deployments/arch/*.pkg.tar.*
+/graphify-out/.daily-update.lock
+/graphify-out/.daily-update-stamp
+/graphify-out/daily-update.log
+/graphify-out/.graphify_labels.pending.json
 
 # makepkg output (deployments/arch)
 /deployments/arch/src/

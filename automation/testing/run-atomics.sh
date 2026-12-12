@@ -3,7 +3,7 @@
 # Curated Atomic Red Team (ART) atomics for Atala, run in a disposable KVM
 # guest.
 #
-# Decision and rules: adr/0007-atomic-red-team-scenarios.md
+# Decision and rules: docs/adr/0007-atomic-red-team-scenarios.md
 # Allowlist:          tests/atomic/curated.toml
 #
 # Host side (nothing from ART runs here): download the pinned ART files as

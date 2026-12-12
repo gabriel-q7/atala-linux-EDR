@@ -1,7 +1,7 @@
 # sensor/
 
 The kernel-facing component of Atala (Phase 2). Design and rationale:
-[ADR 0006](../adr/0006-sensor-design.md).
+[ADR 0006](../docs/adr/0006-sensor-design.md).
 
 **Status:** implemented; `make test-sensor-vm` passes in run mode in a KVM
 guest on kernel 6.12 (exec, fork lineage, exit, TCP connect, privilege drop,

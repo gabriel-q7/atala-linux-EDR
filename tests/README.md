@@ -19,7 +19,7 @@ Test strategy: [docs/08-testing-strategy.md](../docs/08-testing-strategy.md).
 | `unit/` | Cross-crate unit test helpers, if ever needed | [Planned] |
 | [automation/testing/test-sensor-vm.sh](../automation/testing/test-sensor-vm.sh) (`make test-sensor-vm`, `make test-sensor-storm`, `make test-integration`) | Sensor in a KVM guest: probe, run and storm mode; e2e mode runs the unprivileged collector, the sensor over the socket and `atala detect` in the guest [Implemented, passed on kernel 6.12] | Phases 2 and 6 |
 | `e2e/` | Install → synthetic activity in a VM → alert | [Planned] Phase 7 (needs an installation; the CLI path to an alert is covered by `test-automation.sh`) |
-| [atomic/curated.toml](atomic/curated.toml) | Allowlist of Atomic Red Team atomics (pinned commit, SHA-256, overrides, expected outcome per phase including Phase 4 rule ids); see [ADR 0007](../adr/0007-atomic-red-team-scenarios.md) | List [Implemented]; runner [Planned] |
+| [atomic/curated.toml](atomic/curated.toml) | Allowlist of Atomic Red Team atomics (pinned commit, SHA-256, overrides, expected outcome per phase including Phase 4 rule ids); see [ADR 0007](../docs/adr/0007-atomic-red-team-scenarios.md) | List [Implemented]; runner [Planned] |
 
 Directories marked [Planned] are created with their first test.
 

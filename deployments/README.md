@@ -1,6 +1,6 @@
 # deployments/
 
-Deployment material (Phase 7, [ADR 0012](../adr/0012-per-user-deployment.md)).
+Deployment material (Phase 7, [ADR 0012](../docs/adr/0012-per-user-deployment.md)).
 Operations guide: [docs/11-installation-and-operations.md](../docs/11-installation-and-operations.md).
 
 | Path | What |

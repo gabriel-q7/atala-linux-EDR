@@ -62,7 +62,7 @@ are not installed, those checks are reported as SKIPPED; CI uses
 - English only.
 - Mark status explicitly: **[Implemented]**, **[Planned]**, **[Proposed]**,
   **[Unvalidated]**.
-- Architecture changes are recorded as ADRs in [adr/](adr/README.md).
+- Architecture changes are recorded as ADRs in [docs/adr/](docs/adr/README.md).
 
 ## Commits
 
