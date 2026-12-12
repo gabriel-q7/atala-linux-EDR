@@ -81,7 +81,7 @@ not_ok() {
   n=$((n + 1))
   failed=1
   printf 'not ok %d - %s\n' "${n}" "$1"
-  [[ -z "${2:-}" ]] || sed 's/^/#   /' <<<"$2"
+  [[ -z "${2:-}" ]] || printf '#   %s\n' "${2//$'\n'/$'\n'#   }"
 }
 skip() {
   n=$((n + 1))
@@ -93,6 +93,7 @@ value() { sed -nE "s/^$2=(.*)$/\1/p" "$1" | tail -n 1; }
 
 work="$(mktemp -d)"
 collector_pid=""
+# shellcheck disable=SC2317 # called by the EXIT trap
 cleanup() {
   [[ -z "${collector_pid}" ]] || kill "${collector_pid}" 2>/dev/null || true
   rm -rf -- "${work}"

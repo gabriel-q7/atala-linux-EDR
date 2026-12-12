@@ -71,7 +71,7 @@ not_ok() {
   n=$((n + 1))
   failed=$((failed + 1))
   printf 'not ok %d - %s\n' "${n}" "$1"
-  [[ -z "${2:-}" ]] || sed 's/^/#   /' <<<"$2"
+  [[ -z "${2:-}" ]] || printf '#   %s\n' "${2//$'\n'/$'\n'#   }"
 }
 
 # Workspace Rust sources outside the eBPF crate (which needs unsafe and is
@@ -95,7 +95,7 @@ sites() {
 only_in() {
   local found bad
   found="$(sites "$2")"
-  bad="$(grep -vF -f <(sed 's/$/:/' <<<"$3") <<<"${found}" | grep . || true)"
+  bad="$(grep -vF -f <(printf '%s:\n' "${3//$'\n'/$':\n'}") <<<"${found}" | grep . || true)"
   if [[ -z "${bad}" ]]; then
     ok "$1 ($(grep -c . <<<"${found}" || true) reviewed sites)"
   else

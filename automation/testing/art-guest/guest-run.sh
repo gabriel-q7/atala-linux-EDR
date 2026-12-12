@@ -55,7 +55,8 @@ grep -qw 'atala.art=1' /proc/cmdline || refuse "kernel command line lacks atala.
 [ "$(systemd-detect-virt 2>/dev/null)" = kvm ] || refuse "not a KVM guest"
 [ "$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null)" = QEMU ] || refuse "DMI vendor is not QEMU"
 [ "$(ls /sys/class/net)" = lo ] || refuse "a network interface other than lo exists"
-[ -r "${art}/plan.env" ] && [ -x "${art}/attack.sh" ] || refuse "payload incomplete"
+[ -r "${art}/plan.env" ] || refuse "payload incomplete"
+[ -x "${art}/attack.sh" ] || refuse "payload incomplete"
 
 # shellcheck source=/dev/null
 . "${art}/plan.env"
@@ -81,7 +82,7 @@ section() {
 # The collector and the CLI run as uid 1000 with no groups, no capabilities
 # and no_new_privs, as in test-sensor-vm.sh e2e mode.
 as_cli() {
-  HOME=/home/atala XDG_RUNTIME_DIR=/run/user/1000 USER=atala LOGNAME=atala DBUS_SESSION_BUS_ADDRESS= \
+  HOME=/home/atala XDG_RUNTIME_DIR=/run/user/1000 USER=atala LOGNAME=atala DBUS_SESSION_BUS_ADDRESS='' \
     setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs "$@"
 }
 # Non-root atomics run as the user with the user's groups and without

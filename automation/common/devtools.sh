@@ -17,6 +17,7 @@ if [[ -n "${ATALA_DEVTOOLS_LOADED:-}" ]]; then
 fi
 ATALA_DEVTOOLS_LOADED=1
 
+# Keep in step with the versions .github/workflows/ci.yml installs.
 readonly SHELLCHECK_IMAGE="docker.io/koalaman/shellcheck:v0.10.0"
 readonly SHFMT_IMAGE="docker.io/mvdan/shfmt:v3.10.0"
 # AppSec scanners (ADR 0013). Bump deliberately, together with the versions

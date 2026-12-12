@@ -29,12 +29,14 @@ jobs:
         with:
           toolchain: stable
           components: clippy, rustfmt
+      # Same versions as the pinned images in automation/common/devtools.sh:
+      # formatting and lint results change between releases.
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          tool: shfmt
+          tool: shfmt@3.10.0,shellcheck@0.10.0
       - name: System packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libsqlite3-dev shellcheck jq
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev jq
       - name: make check-strict
         run: make check-strict

@@ -20,13 +20,13 @@ Observe → Collect → Normalize → Analyze → Alert
 *Atala* is short for **atalaia**, a word of Arabic origin (from *aṭ-ṭalāʾiʿ*,
 "the lookouts", the scouts sent ahead to watch for the enemy). It came into
 Portuguese and Spanish during the centuries of Arabic presence in the Iberian
-Peninsula, and means both a watchtower and the sentinel who keeps watch from
+Peninsula, and means both a watchtower and the guard who keeps watch from
 it. Coastal and border towns once
 posted an *atalaia* on high ground to spot danger early and raise the alarm
 before it arrived.
 
 That is the job this project does for a Linux workstation: it stands watch,
-notices what changes, and warns you. Like a sentinel, it observes and reports
+notices what changes, and warns you. Like a lookout, it observes and reports
 but does not act on its own: it never kills processes, blocks connections or
 changes your files.
 
