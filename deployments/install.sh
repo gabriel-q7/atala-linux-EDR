@@ -314,7 +314,31 @@ nearest_dir() {
   printf '%s\n' "${d}"
 }
 
+# warn_other_installs : another atala (for example the Arch package in /usr
+# when this installs to /usr/local) is an older or newer build; whichever
+# PATH or a shell's command cache finds first may not read the database.
+warn_other_installs() {
+  [[ -z "${destdir}" ]] || return 0
+  local d b owner
+  for d in /usr/local/bin /usr/bin; do
+    [[ "${d}" != "${bindir}" ]] || continue
+    for b in atala atala-sensor; do
+      [[ -e "${d}/${b}" ]] || continue
+      owner=""
+      if command -v pacman >/dev/null; then
+        owner="$(pacman -Qqo "${d}/${b}" 2>/dev/null || true)"
+      elif command -v dpkg >/dev/null; then
+        owner="$(dpkg -S "${d}/${b}" 2>/dev/null | cut -d: -f1 || true)"
+      fi
+      say "warning: another ${b} is installed at ${d}/${b}${owner:+ (package ${owner})}; it may be a"
+      say "         different version that refuses this database. Remove it${owner:+ (e.g. sudo pacman -R ${owner})},"
+      say "         then rerun this installer and open a new shell (or run 'hash -r')."
+    done
+  done
+}
+
 next_steps() {
+  warn_other_installs
   cat >&2 <<EOF
 
 Next steps (docs: ${docdir}/operations.md):
