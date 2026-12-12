@@ -157,11 +157,56 @@ What `atala diagnostics` contains:
   started `xfce4-notifyd` through D-Bus activation, so one test notification
   was shown. Automated tests now blank `DBUS_SESSION_BUS_ADDRESS` and point
   `XDG_RUNTIME_DIR` at a temporary directory.
-- **Notification fatigue or leaks.** Notifications are off by default and
-  limited per run. Medium is the default minimum, because high alerts need
-  correlations or high-score rules.
+- **Notification fatigue or leaks.** Notifications for every severity are
+  off by default and limited per run. Medium is the default minimum, because
+  high alerts need correlations or high-score rules. High alerts notify by
+  default since the 2026-12-12 amendment.
 - **Disabling rules hides activity.** That is the user's choice. The state
   and reason are shown in `atala rules`, `atala health` and diagnostics.
+
+## Amendment (2026-12-12): high alerts always notify
+
+Status: **Accepted**. Tested with unit tests (planner, ordering, retries
+against a real SQLite store) and the CLI integration test.
+
+Context: with the original defaults a host could raise high alerts and the
+user saw nothing: notifications were off unless configured, an alert seen
+again (count growing) never notified, a high alert could be folded into the
+"N more" summary behind lower ones, and a failed `Notify` call was only
+logged. On the maintainer's host six high alerts were raised in one run
+without any notification.
+
+Decision:
+
+- `alerts.always_notify_high` (default `true`): new high alerts notify even
+  when `alerts.desktop_notifications` is `false`. Other severities still
+  need `desktop_notifications = true` and `notify_min_severity`.
+- `alerts.renotify_high_interval_s` (default 3600, `0` = never, else
+  60..=604800): a high alert updated by a run notifies again ("again (N
+  matches)") when its count grew since the last delivered notification and
+  the interval has passed. A high alert never notified before (raised
+  before this amendment, or while high alerts did not notify) notifies on
+  its next update.
+- A run's notifications are sorted by severity (high first), then by id,
+  before the 5-per-run cap. A high alert reaches the summary only when more
+  than 4 high alerts are due.
+- Schema v7 adds `alert_notifications` (alert id, last delivery time and
+  count, `pending`). Delivered notifications are recorded; ones that failed
+  or were not reached are marked pending and sent by the next run as
+  "(delayed)", while still eligible. Rows are deleted with their alert
+  (`ON DELETE CASCADE`).
+- `atala notifications` and `atala health` show the new settings.
+
+Consequences:
+
+- The default changes from "no notifications" to "high alerts notify".
+  False-positive high alerts now interrupt the user, and repeat at most
+  hourly while they recur; the answer is the allowlist or
+  `atala rules disable`, or `always_notify_high = false`.
+- On a host without a graphical session (for example a server), owed
+  notifications stay pending until the alert is pruned. They cost one row
+  each and at most 200 are read per run.
+- Two concurrent detection runs can notify about the same alert twice.
 
 ## Validation still required
 

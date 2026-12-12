@@ -19,7 +19,7 @@ use serde::Serialize;
 use crate::inventory::Inventory;
 
 pub const DB_FILE: &str = "atala.db";
-pub const SCHEMA_VERSION: i64 = 6;
+pub const SCHEMA_VERSION: i64 = 7;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE snapshots (
@@ -261,6 +261,19 @@ INSERT INTO sqlite_sequence (name, seq) VALUES
     ('alerts', (SELECT coalesce(max(id), 0) FROM alerts));
 ";
 
+/// Desktop notification state per alert (ADR 0010 amendment): when one
+/// was last delivered, at which match count, and whether one is owed
+/// because sending failed. Rows go with their alert.
+pub(crate) const SCHEMA_V7: &str = "
+CREATE TABLE alert_notifications (
+    alert_id       INTEGER PRIMARY KEY REFERENCES alerts(id) ON DELETE CASCADE,
+    notified_at    INTEGER NOT NULL,
+    notified_count INTEGER NOT NULL,
+    pending        INTEGER NOT NULL
+);
+CREATE INDEX alert_notifications_pending ON alert_notifications(pending);
+";
+
 #[derive(Debug)]
 pub enum StorageError {
     Io {
@@ -479,7 +492,7 @@ impl Store {
 
     fn migrate_locked(&self) -> Result<(), StorageError> {
         const STEPS: [&str; SCHEMA_VERSION as usize] = [
-            SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6,
+            SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7,
         ];
         let v = self.user_version()?;
         if !(0..=SCHEMA_VERSION).contains(&v) {
@@ -518,6 +531,7 @@ impl Store {
             ("signals", 4),
             ("alerts", 4),
             ("rule_overrides", 5),
+            ("alert_notifications", 7),
         ];
         let mut out = Vec::new();
         for (table, since) in TABLES {
@@ -898,7 +912,7 @@ mod tests {
         std::fs::set_permissions(Store::db_path(&dir), std::fs::Permissions::from_mode(0o600))
             .unwrap();
         let store = Store::open(&dir).unwrap();
-        assert_eq!(store.schema_version(), 6);
+        assert_eq!(store.schema_version(), SCHEMA_VERSION);
         assert_eq!(store.detection_cursor().unwrap().event, 0, "cursor reset");
         store
             .conn

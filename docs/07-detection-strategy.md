@@ -75,9 +75,13 @@ records, the rule's rationale and its documented benign causes.
   for correlation.
 - Evaluation runs when `atala detect` or `atala reconcile` runs, not in real
   time.
-- Optional desktop notifications (off by default) announce new alerts at or
-  above `alerts.notify_min_severity`, at most 5 per run
-  ([ADR 0010](adr/0010-cli-inspection-notifications.md)).
+- Desktop notifications announce new high alerts by default, and new alerts
+  at or above `alerts.notify_min_severity` when
+  `alerts.desktop_notifications` is on. A high alert whose match count grows
+  notifies again at most once per `alerts.renotify_high_interval_s`. The
+  most severe go first, at most 5 per run, and a failed notification is
+  retried by the next run
+  ([ADR 0010](adr/0010-cli-inspection-notifications.md#amendment-2026-12-12-high-alerts-always-notify)).
 - `atala alerts --rule ID --since 24h` filters the list; `atala events show
   ID` shows an event with its process context and the alerts citing it.
 

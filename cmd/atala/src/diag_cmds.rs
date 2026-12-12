@@ -28,6 +28,8 @@ pub fn notifications_cmd(inv: &crate::cli::Invocation, cfg: &LoadedConfig) -> Ou
         return to_json(&json!({
             "enabled": a.desktop_notifications,
             "min_severity": a.notify_min_severity.name(),
+            "always_notify_high": a.always_notify_high,
+            "renotify_high_interval_s": a.renotify_high_interval_s,
             "max_per_run": notify::MAX_PER_RUN,
             "session_bus": bus.as_ref().map(|b| b.describe()).ok(),
             "session_bus_error": bus.as_ref().err(),
@@ -45,10 +47,31 @@ pub fn notifications_cmd(inv: &crate::cli::Invocation, cfg: &LoadedConfig) -> Ou
         }
     );
     t.push_str(&format!(
-        "{} {} or higher, new alerts only, at most {} per detection run\n",
+        "{} {} or higher, new alerts, at most {} per detection run\n",
         heading("Minimum severity:     "),
         crate::output::severity(a.notify_min_severity.name()),
         notify::MAX_PER_RUN
+    ));
+    t.push_str(&format!(
+        "{} {}\n",
+        heading("High alerts:          "),
+        if a.always_notify_high {
+            paint(Style::Green, "always notified, most severe first")
+        } else {
+            paint(Style::Yellow, "only when notifications are enabled")
+        }
+    ));
+    t.push_str(&format!(
+        "{} {}\n",
+        heading("High alerts again:    "),
+        if a.renotify_high_interval_s == 0 {
+            "never".to_owned()
+        } else {
+            format!(
+                "when their match count grows, at most every {} s",
+                a.renotify_high_interval_s
+            )
+        }
     ));
     t.push_str(&format!(
         "{} {}\n",
@@ -66,8 +89,9 @@ pub fn notifications_cmd(inv: &crate::cli::Invocation, cfg: &LoadedConfig) -> Ou
     t.push_str(
         "\nNotifications go to org.freedesktop.Notifications on your session bus and show\n\
          the alert id, severity, rule title and subject (usually a path). Your desktop may\n\
-         keep a notification history. Turn them on with [alerts] desktop_notifications =\n\
-         true; try them with 'atala notifications test'.\n",
+         keep a notification history. A notification that fails is retried by the next\n\
+         detection run. Turn them on for every severity with [alerts]\n\
+         desktop_notifications = true; try them with 'atala notifications test'.\n",
     );
     Outcome::ok(t)
 }
@@ -77,6 +101,7 @@ pub fn notifications_test_cmd(inv: &crate::cli::Invocation, cfg: &LoadedConfig) 
         summary: "Atala: test notification".into(),
         body: "Desktop notifications work. Atala only reports; it never changes the system.".into(),
         urgency: notify::Urgency::Normal,
+        alerts: Vec::new(),
     };
     let result = notify::send(std::slice::from_ref(&n));
     let enabled = cfg.config.alerts.desktop_notifications;
@@ -98,9 +123,12 @@ pub fn notifications_test_cmd(inv: &crate::cli::Invocation, cfg: &LoadedConfig) 
                 paint(Style::Green, "Test notification sent.")
             );
             if !enabled {
-                t.push_str(
-                    "Alerts do not notify yet: set [alerts] desktop_notifications = true.\n",
-                );
+                t.push_str(if cfg.config.alerts.always_notify_high {
+                    "Only high alerts notify: set [alerts] desktop_notifications = true for the \
+                     other severities.\n"
+                } else {
+                    "Alerts do not notify yet: set [alerts] desktop_notifications = true.\n"
+                });
             }
             Outcome::ok(t)
         }

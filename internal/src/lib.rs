@@ -16,6 +16,7 @@ pub mod health;
 pub mod integrity;
 pub mod inventory;
 pub mod notify;
+pub mod notify_store;
 pub mod platform;
 pub mod rule_state;
 pub mod storage;

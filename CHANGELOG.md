@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed — notifications (ADR 0010 amendment)
+
+- New high alerts notify by default (`alerts.always_notify_high = true`),
+  even when `alerts.desktop_notifications` is false.
+- A high alert whose match count grows notifies again, at most once per
+  `alerts.renotify_high_interval_s` (default 3600; 0 = never).
+- Notifications are sorted by severity before the 5-per-run cap, so a high
+  alert is not folded into the summary behind lower ones.
+- A failed notification is retried by the next detection run ("delayed").
+- Storage schema v7 adds `alert_notifications`; v6 databases are migrated.
+- `atala notifications`, `atala health` and the detection output show the
+  new settings and counts.
+
 ### Changed — repository layout
 
 - ADRs moved from `adr/` to `docs/adr/`, and the observed compatibility

@@ -50,7 +50,7 @@ requirements are **[Planned]** unless marked **[Implemented]**.
 | FR-DET-4 | Produce an explainable risk score listing contributing factors. | 4 — **[Implemented]** (base, package activity, allowlist, correlation bonus; every term stored with its reason) |
 | FR-ALR-1 | Every alert names the rule, the evidence events and the reason. | 4 — **[Implemented]** (rule text, evidence references, score terms, benign causes) |
 | FR-ALR-2 | Alerts are viewable in the CLI (`atala alerts`, `atala alerts show <id>`). | 5 — **[Implemented]** early, in Phase 4 |
-| FR-ALR-3 | Optional desktop notifications via D-Bus, disabled by default. | 5 — **[Implemented]** (new alerts at or above `alerts.notify_min_severity`, at most 5 per run; ADR 0010) |
+| FR-ALR-3 | Desktop notifications via D-Bus: high alerts always (can be turned off), other severities optional and disabled by default. | 5 — **[Implemented]** (new high alerts by default, others at or above `alerts.notify_min_severity` when enabled; high alerts again when their count grows; most severe first, at most 5 per run; failures retried; ADR 0010 amendment 2026-12-12) |
 
 ### CLI
 

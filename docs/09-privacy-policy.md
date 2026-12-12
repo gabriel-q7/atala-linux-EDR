@@ -94,10 +94,16 @@ knowledge, or monitor only the administrator's account.
   hostname and user names. Every path under the home directory is shown as
   `~`. It writes nothing. An automated test checks its output for the home
   path, the hostname and file contents. Review it before sharing anyway.
-- Desktop notifications are off by default (`alerts.desktop_notifications`).
-  When on, they go only to the invoking user's own session bus and show the
-  alert id, severity, rule title and subject (usually a path). The desktop's
-  notification server may keep its own history, outside Atala's retention.
+- Desktop notifications for every severity are off by default
+  (`alerts.desktop_notifications`). High alerts notify by default
+  (`alerts.always_notify_high = true`), and again when their match count
+  grows (at most once per `alerts.renotify_high_interval_s`, default 1 h).
+  Set `always_notify_high = false` to turn them off. Notifications go only
+  to the invoking user's own session bus and show the alert id, severity,
+  rule title and subject (usually a path). The desktop's notification
+  server may keep its own history, outside Atala's retention. Atala's
+  database keeps, per alert, when a notification was delivered and whether
+  one is owed; those rows are deleted with the alert.
 
 ## 9.6 Development automation
 

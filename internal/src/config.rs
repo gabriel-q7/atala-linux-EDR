@@ -290,11 +290,28 @@ impl Default for Detection {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Alerts {
+    /// Notify about alerts at or above `notify_min_severity`.
     pub desktop_notifications: bool,
     pub notify_min_severity: Severity,
+    /// Notify about high alerts even when `desktop_notifications` is false.
+    pub always_notify_high: bool,
+    /// Notify again about a high alert whose match count grew, at most once
+    /// per this many seconds (0: never again).
+    pub renotify_high_interval_s: u64,
+}
+
+impl Default for Alerts {
+    fn default() -> Self {
+        Self {
+            desktop_notifications: false,
+            notify_min_severity: Severity::Medium,
+            always_notify_high: true,
+            renotify_high_interval_s: 3_600,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -490,6 +507,11 @@ impl Config {
                     "integrity.paths: '{p}' must be an absolute path without '..'"
                 ));
             }
+        }
+
+        let r = self.alerts.renotify_high_interval_s;
+        if r != 0 {
+            check_range(&mut e, "alerts.renotify_high_interval_s", r, 60, 7 * 86_400);
         }
 
         let d = &self.detection;

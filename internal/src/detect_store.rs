@@ -137,10 +137,10 @@ fn severity_rank(name: &str) -> u8 {
     }
 }
 
-const ALERT_COLUMNS: &str =
+pub(crate) const ALERT_COLUMNS: &str =
     "id, rule_id, title, subject, severity, score, count, first_seen, last_seen";
 
-fn alert_summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<AlertSummary> {
+pub(crate) fn alert_summary(r: &rusqlite::Row<'_>) -> rusqlite::Result<AlertSummary> {
     let first: i64 = r.get(7)?;
     let last: i64 = r.get(8)?;
     Ok(AlertSummary {

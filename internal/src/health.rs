@@ -279,27 +279,31 @@ pub fn stored_disabled_rules(paths: &HostPaths, cfg: &crate::config::Config) -> 
 /// Desktop notifications (ADR 0010): off by default; when on, whether a
 /// session bus socket is there. Nothing is sent.
 pub fn notifications_check(cfg: &crate::config::Config) -> Check {
-    if !cfg.alerts.desktop_notifications {
-        return check(
-            "notifications",
-            CheckStatus::Ok,
-            "disabled (alerts.desktop_notifications = false)",
-        );
-    }
+    let a = &cfg.alerts;
+    let scope = match (a.desktop_notifications, a.always_notify_high) {
+        (false, false) => {
+            return check(
+                "notifications",
+                CheckStatus::Ok,
+                "disabled (alerts.desktop_notifications and alerts.always_notify_high are false)",
+            );
+        }
+        (true, _) => format!(
+            "enabled for alerts of severity {} or higher",
+            a.notify_min_severity.name()
+        ),
+        (false, true) => "enabled for high alerts only".to_owned(),
+    };
     match crate::notify::session_bus_address() {
         Ok(addr) => check(
             "notifications",
             CheckStatus::Ok,
-            format!(
-                "enabled for new alerts of severity {} or higher; session bus {}",
-                cfg.alerts.notify_min_severity.name(),
-                addr.describe()
-            ),
+            format!("{scope}; session bus {}", addr.describe()),
         ),
         Err(e) => check(
             "notifications",
             CheckStatus::Degraded,
-            format!("enabled, but {e}"),
+            format!("{scope}, but {e}"),
         ),
     }
 }

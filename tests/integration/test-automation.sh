@@ -616,7 +616,7 @@ test_cli_rules_filters_diagnostics_notifications() {
     return 1
   }
   HOME="${home}" atala diagnostics --json --config "${cfg}" >"${out}"
-  jq -e --arg r "${rule}" '.schema == "atala.cli-diagnostics/v1" and .storage.schema_version == 6
+  jq -e --arg r "${rule}" '.schema == "atala.cli-diagnostics/v1" and .storage.schema_version == 7
     and .storage.rows.alerts == 2 and .storage.rows.rule_overrides == 1
     and .detection.disabled_by_rules_disable == [$r] and .detection.fixtures.failures == 0
     and (.health.checks | map(.name) | index("notifications") != null)' "${out}" >/dev/null || {
@@ -638,7 +638,8 @@ test_cli_rules_filters_diagnostics_notifications() {
   HOME="${home}" atala alerts --rule "${rule}" --config "${cfg}" --json | jq -e 'length == 1' >/dev/null
   HOME="${home}" atala alerts --rule 'network.*' --config "${cfg}" | grep -q 'No alerts match'
   HOME="${home}" atala notifications --json --config "${cfg}" |
-    jq -e '.enabled == false and .min_severity == "medium" and .session_bus == null' >/dev/null
+    jq -e '.enabled == false and .min_severity == "medium" and .always_notify_high == true
+      and .renotify_high_interval_s == 3600 and .session_bus == null' >/dev/null
   rc=0
   HOME="${home}" atala notifications test --config "${cfg}" >/dev/null 2>&1 || rc=$?
   [[ "${rc}" -eq 1 ]] || {

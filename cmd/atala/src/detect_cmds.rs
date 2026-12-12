@@ -43,12 +43,17 @@ pub(crate) fn run_detection(
             touched.push(a.summary);
         }
     }
-    let new: Vec<AlertSummary> = touched
+    let (new, updated): (Vec<AlertSummary>, Vec<AlertSummary>) = touched
         .iter()
-        .filter(|a| o.committed.new_alerts.contains(&a.id))
         .cloned()
-        .collect();
-    let notified = atala_core::notify::new_alerts(&cfg.config.alerts, &new);
+        .partition(|a| o.committed.new_alerts.contains(&a.id));
+    let notified = atala_core::notify::after_run(
+        &cfg.config.alerts,
+        store,
+        &new,
+        &updated,
+        atala_core::time::now_unix(),
+    );
     Ok(DetectionResult {
         outcome: o,
         touched,
@@ -149,11 +154,11 @@ pub(crate) fn render_run(d: &DetectionResult) -> String {
 fn notified_line(n: &atala_core::notify::Report) -> String {
     match &n.error {
         None => format!(
-            "Desktop notifications: {} sent for {} new alerts\n",
-            n.sent, n.eligible
+            "Desktop notifications: {} sent for {} alerts ({} new, {} repeated, {} delayed)\n",
+            n.sent, n.eligible, n.new, n.again, n.delayed
         ),
         Some(e) => format!(
-            "{} desktop notifications failed ({} of {} sent): {}\n",
+            "{} desktop notifications failed ({} of {} sent; the rest are retried next run): {}\n",
             paint(Style::Yellow, "Note:"),
             n.sent,
             n.notifications,

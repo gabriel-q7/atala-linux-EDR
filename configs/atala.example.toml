@@ -123,14 +123,22 @@ max_events_per_run = 500000
 # reason = "I edit my shell configuration often"
 
 [alerts]
-# Optional desktop notifications through D-Bus (ADR 0010). When true, each
-# detection run notifies about its new alerts (at most 5 notifications per
-# run) on your session bus. A notification shows the alert id, severity,
-# rule title and subject (usually a path); your desktop may keep a history.
+# Desktop notifications through D-Bus (ADR 0010). Each detection run
+# notifies on your session bus, most severe first, at most 5 notifications
+# per run. A notification shows the alert id, severity, rule title and
+# subject (usually a path); your desktop may keep a history. A notification
+# that fails is retried by the next detection run.
 # Check with: atala notifications; try with: atala notifications test
+#
+# Notify about new alerts at or above notify_min_severity.
 desktop_notifications = false
 # Minimum severity to notify: info | low | medium | high
 notify_min_severity = "medium"
+# Notify about new high alerts even when desktop_notifications is false.
+always_notify_high = true
+# Notify again about a high alert whose match count grew, at most once per
+# this many seconds (60..=604800; 0 = never again).
+renotify_high_interval_s = 3600
 
 [ipc]
 # Maximum size of one IPC frame in bytes (ADR 0003).
