@@ -5,7 +5,7 @@ Operations guide: [docs/11-installation-and-operations.md](../docs/11-installati
 
 | Path | What |
 |---|---|
-| [install.sh](install.sh) | `install`, `uninstall`, `status`; `--prefix`, `--destdir`, `--dry-run`, `--no-enable`, `--purge-data --yes` |
+| [install.sh](install.sh) | `install`, `uninstall`, `status`; run as the user (builds, then asks for sudo); `--prefix`, `--destdir`, `--bin-dir`, `--dry-run`, `--no-enable`, `--purge-data --yes` |
 | [systemd/atala-sensor@.service](systemd/atala-sensor@.service) | System unit; instance = the monitored user's UID |
 | [systemd/user/](systemd/user/) | `atala-collector.service`, `atala-reconcile.service`, `atala-snapshot.service` + `.timer` |
 | [arch/PKGBUILD](arch/PKGBUILD) | Arch/Manjaro package built from this checkout (`make package-arch`) |

@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed — simpler installation
+
+- `deployments/install.sh install` is one command, run as the user to
+  monitor: it builds `atala-sensor` (eBPF object included) and `atala` as
+  that user, then runs itself again with `sudo` for the steps that need
+  root. `uninstall` asks for `sudo` the same way. `--user` defaults to the
+  user running it.
+- Before building, the installer lists every missing build tool (rustup,
+  nightly with `rust-src`, `bpf-linker`) with its install command.
+- `--build` now builds the eBPF object too, and is refused under `sudo` so
+  cargo never runs as root. `--no-build` installs the binaries already in
+  `--bin-dir`.
+- Units are enabled and restarted rather than `enable --now`, so running the
+  installer again upgrades: `git pull && deployments/install.sh install`.
+- README install section rewritten around this flow, with the prerequisites
+  for Arch Linux and Manjaro and a desktop-notification check.
+
 ### Changed — notifications (ADR 0010 amendment)
 
 - New high alerts notify by default (`alerts.always_notify_high = true`),

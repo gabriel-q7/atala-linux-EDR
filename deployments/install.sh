@@ -7,9 +7,16 @@
 # user units atala-collector.service, atala-reconcile.service and
 # atala-snapshot.timer, an example configuration and the operations guide.
 #
-# Standalone: needs only bash and coreutils (systemctl to enable units). Every
-# change is printed first; --dry-run prints and changes nothing. With
-# --destdir it stages files for a package and never calls systemctl.
+# One command from a checkout, as the user to monitor:
+#
+#   deployments/install.sh install
+#
+# builds both binaries as that user (eBPF object included), then re-runs
+# itself with sudo to copy files and enable and (re)start the units. Running
+# it again after `git pull` upgrades. Run with sudo and --bin-dir to install
+# binaries built elsewhere. Every change is printed first; --dry-run prints and
+# changes nothing. With --destdir it stages files for a package and never
+# calls systemctl.
 #
 # See docs/11-installation-and-operations.md.
 
@@ -26,28 +33,36 @@ readonly SENSOR_ENV="/etc/atala/sensor.env"
 usage() {
   cat <<'EOF'
 Usage: install.sh install   [--user NAME] [--prefix DIR] [--destdir DIR]
-                            [--bin-dir DIR | --build] [--no-enable] [--dry-run]
+                            [--bin-dir DIR | --build | --no-build] [--no-enable]
+                            [--dry-run]
        install.sh uninstall [--user NAME] [--prefix DIR] [--purge-data --yes] [--dry-run]
        install.sh status    [--user NAME] [--prefix DIR]
 
+Run install and uninstall as yourself: they ask for sudo when they need it.
+
 Commands:
-  install    Copy binaries, units and documentation; then (unless --no-enable
-             or --destdir) enable the user units for NAME and the sensor
-             instance atala-sensor@<UID of NAME>.service.
+  install    Build (unless run as root or given --bin-dir), copy binaries,
+             units and documentation; then (unless --no-enable or --destdir)
+             enable and restart the user units for NAME and the sensor
+             instance atala-sensor@<UID of NAME>.service. Run it again to
+             upgrade.
   uninstall  Stop and disable the units, then remove the files listed in the
              install manifest. /etc/atala/sensor.env and every user's data
              are kept unless --purge-data --yes.
   status     Show installed files and unit states.
 
 Options:
-  --user NAME     User whose activity is collected (default: $SUDO_USER).
+  --user NAME     User whose activity is collected (default: the user running
+                  the script, or $SUDO_USER under sudo).
   --prefix DIR    Installation prefix (default: /usr/local). Units go to
                   /usr/lib/systemd for /usr, else /etc/systemd.
   --destdir DIR   Stage under DIR (for packages): no systemctl, no root needed.
   --bin-dir DIR   Directory holding built atala and atala-sensor
                   (default: target/release next to this script).
-  --build         Build them first (cargo --release; the sensor's eBPF object
-                  needs automation/development/build-sensor.sh --release).
+  --build         Build them first: the default when not run as root. Needs
+                  Rust (rustup), nightly with rust-src and bpf-linker; every
+                  missing tool is listed with its install command.
+  --no-build      Install the binaries already in --bin-dir.
   --no-enable     Install files only.
   --purge-data    With uninstall: also remove /etc/atala/sensor.env and NAME's
                   configuration and database (needs --yes and --user).
@@ -81,11 +96,12 @@ user="${SUDO_USER:-}"
 prefix="/usr/local"
 destdir=""
 bin_dir=""
-build=0
+build="" # "" = default (build unless root or --bin-dir), 1 = --build, 0 = --no-build
 enable=1
 purge=0
 yes=0
 dry=""
+readonly ORIG_ARGS=("$@")
 while (($# > 0)); do
   case "$1" in
     install | uninstall | status)
@@ -103,6 +119,7 @@ while (($# > 0)); do
       shift
       ;;
     --build) build=1 ;;
+    --no-build) build=0 ;;
     --no-enable) enable=0 ;;
     --purge-data) purge=1 ;;
     --yes) yes=1 ;;
@@ -124,9 +141,19 @@ prefix="${prefix%/}"
 [[ -z "${destdir}" || "${destdir}" == /* ]] || die "${EXIT_USAGE}" "--destdir must be an absolute path"
 destdir="${destdir%/}"
 [[ -z "${destdir}" ]] || enable=0
+is_root=0
+[[ "${EUID}" -ne 0 ]] || is_root=1
+[[ -n "${user}" || "${is_root}" == 1 ]] || user="$(id -un)"
 [[ "${user}" =~ ^[a-z_][a-z0-9_.-]*[$]?$ || -z "${user}" ]] || die "${EXIT_USAGE}" "invalid user name: ${user}"
 [[ "${purge}" == 0 || "${command}" == "uninstall" ]] || die "${EXIT_USAGE}" "--purge-data is only valid with uninstall"
 ((purge == 0 || yes == 1)) || die "${EXIT_USAGE}" "--purge-data removes data; add --yes to confirm"
+if [[ "${build}" == 1 && "${is_root}" == 1 ]]; then
+  die "${EXIT_USAGE}" "--build runs cargo, which must not run as root: run install.sh without sudo; it asks for sudo itself"
+fi
+if [[ -z "${build}" ]]; then
+  build=0
+  [[ "${is_root}" == 1 || -n "${bin_dir}" ]] || build=1
+fi
 
 # --- layout -----------------------------------------------------------------------
 
@@ -169,14 +196,9 @@ unit_text() {
 }
 
 do_install() {
-  if [[ -z "${bin_dir}" ]]; then
-    bin_dir="${SRC_ROOT}/target/release"
-    if ((build == 1)); then
-      command -v cargo >/dev/null || die "${EXIT_FAILURE}" "cargo not found (needed by --build)"
-      say "building atala and atala-sensor (release)"
-      act cargo build --release --locked --manifest-path "${SRC_ROOT}/Cargo.toml" -p atala -p atala-sensor
-    fi
-  fi
+  [[ -n "${bin_dir}" ]] || bin_dir="${SRC_ROOT}/target/release"
+  ((build == 0)) || build_binaries
+  elevate_if_needed
   if [[ -z "${dry}" ]]; then
     for b in atala atala-sensor; do
       [[ -x "${bin_dir}/${b}" ]] || die "${EXIT_FAILURE}" "${bin_dir}/${b} not found (build it, or use --build or --bin-dir)"
@@ -233,13 +255,56 @@ EOF
   state="$(systemctl --user --machine="${user}@.host" is-system-running 2>/dev/null || true)"
   if [[ -n "${dry}" || "${state}" =~ ^(running|degraded|starting|initializing)$ ]]; then
     user_systemctl daemon-reload
-    user_systemctl enable --now "${USER_ENABLE[@]}"
+    user_systemctl enable "${USER_ENABLE[@]}"
+    # restart, not enable --now: an upgrade must replace running services.
+    user_systemctl restart "${USER_ENABLE[@]}"
   else
     say "warning: ${user}'s systemd instance is not running; as ${user}, run:"
     say "         systemctl --user enable --now ${USER_ENABLE[*]}"
   fi
-  act systemctl enable --now "atala-sensor@${uid}.service"
+  # After the collector, so the new sensor connects at once.
+  act systemctl enable "atala-sensor@${uid}.service"
+  act systemctl restart "atala-sensor@${uid}.service"
   next_steps
+}
+
+# preflight : list every missing build tool with its install command at once.
+preflight() {
+  local missing=()
+  if ! command -v cargo >/dev/null || ! command -v rustup >/dev/null; then
+    missing+=("Rust through rustup: https://rustup.rs (Arch/Manjaro: sudo pacman -S rustup && rustup default stable)")
+    missing+=("nightly Rust with rust-src: rustup toolchain install nightly --component rust-src")
+  elif ! rustup toolchain list | grep -q '^nightly' ||
+    ! rustup component list --toolchain nightly --installed 2>/dev/null | grep -q '^rust-src'; then
+    missing+=("nightly Rust with rust-src: rustup toolchain install nightly --component rust-src")
+  fi
+  command -v bpf-linker >/dev/null ||
+    missing+=("bpf-linker: cargo install bpf-linker (needs the distribution's llvm package; see sensor/README.md)")
+  ((${#missing[@]} > 0)) || return 0
+  say "missing build tools:"
+  local m
+  for m in "${missing[@]}"; do say "  - ${m}"; done
+  [[ -n "${dry}" ]] || die "${EXIT_FAILURE}" "install them and run again, or install prebuilt binaries with sudo and --bin-dir DIR"
+}
+
+# build_binaries : atala-sensor with its eBPF object, and atala (release), as
+# the invoking user.
+build_binaries() {
+  preflight
+  say "building atala-sensor (with its eBPF object) and atala, release mode"
+  act "${SRC_ROOT}/automation/development/build-sensor.sh" --release >/dev/null
+  act cargo build --release --locked --manifest-path "${SRC_ROOT}/Cargo.toml" -p atala
+}
+
+# elevate_if_needed : re-run this command with sudo when it changes the system
+# and is not root. Building already happened, as the user.
+elevate_if_needed() {
+  [[ "${is_root}" == 0 && -z "${destdir}" && -z "${dry}" ]] || return 0
+  command -v sudo >/dev/null || die "${EXIT_FAILURE}" "sudo not found: run this command as root"
+  local extra=(--user "${user}")
+  [[ "${command}" != "install" ]] || extra+=(--bin-dir "${bin_dir}" --no-build)
+  say "root is needed for the next steps; running: sudo ${BASH_SOURCE[0]} ${ORIG_ARGS[*]} ${extra[*]}"
+  exec sudo -- "$(realpath -- "${BASH_SOURCE[0]}")" "${ORIG_ARGS[@]}" "${extra[@]}"
 }
 
 # nearest_dir <path> : PATH or its closest existing parent.
@@ -253,15 +318,18 @@ next_steps() {
   cat >&2 <<EOF
 
 Next steps (docs: ${docdir}/operations.md):
-  - As the monitored user: atala config init   (optional: write a config to edit)
-  - Check: atala status; atala health; systemctl status 'atala-sensor@*'
-  - To collect while ${user:-the user} is logged out: loginctl enable-linger ${user:-NAME}
+  - Check:   atala status        (then: atala health; atala events sessions)
+  - Desktop: atala notifications test   (high alerts pop up by default)
+  - Config:  atala config init   (optional: write a config to edit)
+  - Upgrade: git pull, then run deployments/install.sh install again
+  - To collect while ${user:-the user} is logged out: sudo loginctl enable-linger ${user:-NAME}
 EOF
 }
 
 # --- uninstall -----------------------------------------------------------------------
 
 do_uninstall() {
+  elevate_if_needed
   if [[ -z "${destdir}" ]]; then
     # Every enabled or running sensor instance, not only NAME's.
     local instances=()

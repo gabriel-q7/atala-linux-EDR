@@ -33,24 +33,33 @@ stops when that instance stops.
   `atala-sensor probe`, which loads nothing and needs no privileges.
 - systemd 254 or later for the sensor unit's restart back-off
   (`RestartSteps=`). Older versions warn about it and ignore it.
-- A sensor binary with the embedded eBPF object. Build it with
-  `automation/development/build-sensor.sh --release`, which needs nightly
-  Rust and bpf-linker. Without the object, `atala-sensor` can only run
-  `probe`, and the installer warns you.
+- To build: Rust through rustup, nightly with `rust-src`, and `bpf-linker`
+  (see [README](../README.md#1-prerequisites-once) and
+  [sensor/README.md](../sensor/README.md)). The installer checks for all of
+  them before it builds and lists each missing one with its install command.
+  A sensor binary without the embedded eBPF object can only run `probe`, and
+  the installer warns about one.
 
 ## 11.3 Install
 
 ### From a source checkout (`deployments/install.sh`)
 
+Run the installer as the user to monitor, without `sudo`:
+
 ```bash
-automation/development/build-sensor.sh --release   # sensor with eBPF object
-cargo build --release --locked -p atala
-sudo deployments/install.sh install --user "$USER" --dry-run   # review
-sudo deployments/install.sh install --user "$USER"
+deployments/install.sh install --dry-run   # review: prints every change, makes none
+deployments/install.sh install
 ```
 
-The installer prints every change before making it. `--dry-run` prints the
-changes and makes none. With the default `--prefix /usr/local` it installs:
+As that user, it builds `atala-sensor` with its eBPF object
+(`build-sensor.sh --release`) and `atala` (`cargo build --release`). Then it
+runs itself again with `sudo`, adding `--user <you> --bin-dir target/release
+--no-build`, for the steps that need root. Cargo never runs as root: with
+`sudo`, the installer installs the binaries already in `--bin-dir` (default
+`target/release`) and refuses `--build`.
+
+The installer prints every change before making it. With the default
+`--prefix /usr/local` it installs:
 
 | Path | Mode |
 |---|---|
@@ -63,9 +72,11 @@ changes and makes none. With the default `--prefix /usr/local` it installs:
 
 With `--prefix /usr`, the units go to `/usr/lib/systemd/{system,user}`
 instead. After copying, the installer runs `daemon-reload`, then
-`systemctl --user --machine=<user>@.host enable --now` for the user units,
-then `systemctl enable --now atala-sensor@<UID>.service`. If the user's
-systemd instance is not running, the installer prints the
+`systemctl --user --machine=<user>@.host enable` and `restart` for the user
+units, then `systemctl enable` and `restart` for
+`atala-sensor@<UID>.service`, after the collector so that the sensor connects
+at once. `restart` rather than `enable --now` makes a second run an upgrade.
+If the user's systemd instance is not running, the installer prints the
 `systemctl --user` command for the user to run. `--no-enable` copies the
 files only.
 
@@ -119,14 +130,19 @@ change with `sudo systemctl restart atala-sensor@<UID>.service`.
 
 ## 11.5 Upgrade
 
-1. Build the new version, or build the new package.
-2. Run `sudo deployments/install.sh install --user <user>` again, or
-   `pacman -U` the new package. The files are replaced and
-   `/etc/atala/sensor.env` is kept.
-3. Restart the services:
-   `sudo systemctl restart atala-sensor@<UID>.service` and
-   `systemctl --user restart atala-collector.service atala-reconcile.service`.
-   `enable --now` does not restart a service that is already running.
+From a source checkout, as the monitored user:
+
+```bash
+git pull && deployments/install.sh install
+```
+
+It rebuilds, replaces the files, keeps `/etc/atala/sensor.env` and restarts
+the services.
+
+With the Arch package, rebuild it with `makepkg -sif`, then restart the
+services, because pacman does not:
+`sudo systemctl restart atala-sensor@<UID>.service` and
+`systemctl --user restart atala-collector.service atala-reconcile.service`.
 
 The database schema is versioned. A newer `atala` migrates the schema on
 first open. An older `atala` refuses a newer database and does not damage it.
@@ -136,12 +152,12 @@ To downgrade, install the older version and move the database aside, as in
 ## 11.6 Uninstall
 
 ```bash
-sudo deployments/install.sh uninstall --user <user> --dry-run   # review
-sudo deployments/install.sh uninstall --user <user>
+deployments/install.sh uninstall --dry-run   # review
+deployments/install.sh uninstall             # asks for sudo
 ```
 
 The uninstaller stops and disables every `atala-sensor@*` instance and the
-user units of `--user`. Then it removes every file listed in the install
+user units of `--user` (default: the user running it). Then it removes every file listed in the install
 manifest. It keeps `/etc/atala/sensor.env` and each user's
 `~/.config/atala` and `~/.local/state/atala`. To remove them too for one
 user, add `--purge-data --yes`. On Arch, run `sudo pacman -R atala` and
