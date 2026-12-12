@@ -31,6 +31,10 @@ if [ "${1:-}" = --help ] || [ "${1:-}" = -h ]; then
   echo "Usage: guest-run.sh   (started by atala-art.service inside the ART guest only)"
   exit 0
 fi
+if [ "$#" -gt 0 ]; then
+  echo "guest-run.sh: takes no arguments (see --help)" >&2
+  exit 2
+fi
 export PATH=/opt/atala-art/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
 # Evidence port; stderr when it is not writable, so a refusal is visible.
