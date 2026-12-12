@@ -28,7 +28,7 @@ listed the fuzzer as still to do.
 | eBPF programs (nightly) | `sensor/ebpf`, aya-ebpf | runs in the kernel | `check-repo.sh` ebpf-policy; verifier; KVM tests |
 | `unsafe` | forbidden in the workspace; present in dependencies (aya, rustix, nix, rusqlite) | memory safety of dependencies | **cargo-deny advisories, unsound crates denied** |
 | C code | system SQLite (default) or bundled SQLite (`bundled-sqlite` feature) | database files | **RustSec advisories for libsqlite3-sys**; distribution updates for the system library |
-| Dependencies | `Cargo.lock`, `sensor/ebpf/Cargo.lock`, `fuzz/Cargo.lock`; crates.io only | supply chain | **cargo-deny: advisories, yanked, licences, sources, wildcards**; **Dependabot** |
+| Dependencies | `Cargo.lock`, `sensor/ebpf/Cargo.lock`, `fuzz/Cargo.lock`; crates.io only | supply chain | **cargo-deny: advisories, yanked, licences, sources, wildcards**; weekly SCA run |
 | Shell | `automation/`, root `deployments/install.sh` | runs as the user, installer with sudo | ShellCheck; `check-repo.sh` (no `eval`); **semgrep shell rules** |
 | systemd units | hardened units (ADR 0012) | service sandbox | `check-units.sh` (verify, exposure score) |
 | IPC, D-Bus, file formats | length-prefixed JSON frames; D-Bus wire format; TOML; text tables | input from other processes and files | hostile-IPC tests; **cargo-fuzz targets** |
@@ -111,8 +111,9 @@ Rules and policies:
   (secrets, SAST, SCA on push, pull request and weekly), `fuzz.yml` (corpus
   replay on pull requests touching parsers, 300 s per target weekly).
   `permissions: contents: read`, `persist-credentials: false`, actions
-  pinned by commit SHA. Dependabot opens weekly updates for the three lock
-  files and the actions.
+  pinned by commit SHA. No automated update bot: the weekly `appsec` run
+  reports new advisories, and updates are made by hand (`cargo update -p
+  <crate>`, action SHAs bumped together with their version comment).
 
 Open-source replacements for GitHub's paid security features (the
 repository is private, where code scanning and secret push protection need
@@ -164,6 +165,8 @@ semgrep workflow rules, and every parser change the corpus replay.
   server-side push protection they do not protect clones that never ran
   `make install-hooks`. CI scans every push, but only after the secret has
   reached GitHub, so it must still be rotated.
+- Dependency and action updates are manual. A crate update without an
+  advisory (or a moved action release) is only noticed when someone looks.
 - Annotations have no state: a finding reappears on every run until fixed,
   and GitHub shows at most 10 error and 10 warning annotations per step
   (the job summary lists up to 50 and the artifact all of them).

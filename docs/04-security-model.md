@@ -351,7 +351,7 @@ locally (`make security`, tools SKIPPED when missing) and in GitHub Actions
 | SAST | semgrep with the repository rules (`automation/security/semgrep/`); Clippy restriction lints as a report | semgrep `ERROR` | `make security-sast`, workflow `appsec` |
 | SCA | cargo-deny per `deny.toml` (cargo-audit or osv-scanner as fallbacks), all three lock files | vulnerable, unmaintained, unsound or yanked crate; licence or source outside policy | `make security-sca`, workflow `appsec` (also weekly) |
 | Dynamic testing | cargo-fuzz on eight parser targets; hostile-IPC tests; systemd unit checks | crash or sanitizer error; test failure | `make security-fuzz`, `make security-dynamic`, workflow `fuzz` |
-| Dependency updates | Dependabot (cargo, GitHub Actions) | must pass the above | weekly |
+| Dependency updates | manual (`cargo update -p <crate>`, action SHA bumps), prompted by the weekly SCA run | must pass the above | when needed |
 
 Rules:
 

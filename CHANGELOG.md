@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Removed — Dependabot
+
+- `.github/dependabot.yml` is gone. Dependency and action updates are made
+  by hand; the weekly `appsec` run still reports new advisories against
+  the lock files (ADR 0013).
+
 ### Changed — open-source replacements for GitHub code scanning and push protection
 
 - Secret push protection: `automation/security/git-hooks.sh` and
@@ -47,8 +53,7 @@ All notable changes to this project are documented here. The format follows
   images.
 - GitHub Actions: `ci.yml` (`make check-strict`), `appsec.yml` (secrets,
   SAST, SCA; weekly too) and `fuzz.yml` (corpus replay on pull requests,
-  weekly fuzzing), with read-only tokens and actions pinned by SHA;
-  Dependabot for cargo and actions.
+  weekly fuzzing), with read-only tokens and actions pinned by SHA.
 - docs/04 §4.9 describes the program; docs/08, `CONTRIBUTING.md` and
   `automation/README.md` list the new checks.
 
