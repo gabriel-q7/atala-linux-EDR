@@ -13,7 +13,7 @@
 # /usr and enables nothing; see the message after installation.
 
 pkgname=atala
-pkgver=0.1.1
+pkgver=0.1.2
 pkgrel=1
 pkgdesc='Lightweight personal endpoint detection and response for Linux (observation only)'
 arch=('x86_64')

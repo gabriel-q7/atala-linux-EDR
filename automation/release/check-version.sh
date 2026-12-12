@@ -6,6 +6,9 @@
 #   - the version is a SemVer 2.0.0 version (MAJOR.MINOR.PATCH[-PRE])
 #   - deployments/arch/PKGBUILD pkgver matches (pre-release suffix aside)
 #   - CHANGELOG.md has a "## [VERSION] - YYYY-MM-DD" section
+#   - every Cargo.lock (workspace, sensor/ebpf, fuzz) records the crates that
+#     take the workspace version at that version, so `--locked` builds and
+#     cargo-deny do not fail on a stale lockfile after a bump
 #   - with --tag, the tag is exactly "v" + version
 # Prints the version on stdout. Read-only.
 
@@ -18,8 +21,8 @@ usage() {
   cat <<'EOF'
 Usage: check-version.sh [--tag TAG] [--notes FILE] [--help]
 
-Check the release version in Cargo.toml, the Arch PKGBUILD and CHANGELOG.md,
-and print it.
+Check the release version in Cargo.toml, the Arch PKGBUILD, CHANGELOG.md and
+the Cargo.lock files, and print it.
 
 Options:
   --tag TAG     Also require TAG == "v<version>" (release builds).
@@ -28,7 +31,7 @@ Options:
 
 Exit codes:
   0  Consistent.
-  1  A mismatch, or a missing CHANGELOG section.
+  1  A mismatch, a stale lockfile, or a missing CHANGELOG section.
   2  Invalid arguments.
 EOF
 }
@@ -79,6 +82,26 @@ pkgver="$(sed -n 's/^pkgver=//p' deployments/arch/PKGBUILD | head -n 1)"
 if ! grep -qE "^## \[${version//./\\.}\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$" CHANGELOG.md; then
   fail "CHANGELOG.md: no '## [${version}] - YYYY-MM-DD' section"
 fi
+
+# Crates whose manifest says version.workspace = true carry this version;
+# the excluded crates' lockfiles (sensor/ebpf, fuzz) depend on some of them
+# by path and must be refreshed too (cargo update -p <crate> in each).
+workspace_crates=()
+while IFS= read -r manifest; do
+  if grep -qE '^version(\.workspace[[:space:]]*=[[:space:]]*true|[[:space:]]*=[[:space:]]*\{[[:space:]]*workspace[[:space:]]*=[[:space:]]*true)' "${manifest}"; then
+    workspace_crates+=("$(awk -F'"' '/^\[package\]/ { p = 1; next } /^\[/ { p = 0 } p && /^name[[:space:]]*=/ { print $2; exit }' "${manifest}")")
+  fi
+done < <(git ls-files '*Cargo.toml')
+for lock in Cargo.lock sensor/ebpf/Cargo.lock fuzz/Cargo.lock; do
+  [[ -f "${lock}" ]] || continue
+  while IFS=' ' read -r name locked; do
+    fail "${lock}: ${name} is ${locked}, expected ${version} (run: cargo update -p ${name} --offline in $(dirname "${lock}"))"
+  done < <(awk -v want="${version}" -v names="${workspace_crates[*]}" '
+    BEGIN { n = split(names, list, " "); for (i = 1; i <= n; i++) ours[list[i]] = 1 }
+    /^\[\[package\]\]/ { name = ""; next }
+    /^name = / { gsub(/^name = "|"$/, ""); name = $0; next }
+    /^version = / && (name in ours) { gsub(/^version = "|"$/, ""); if ($0 != want) print name, $0 }' "${lock}")
+done
 
 if [[ -n "${tag}" && "${tag}" != "v${version}" ]]; then
   fail "tag '${tag}' does not match the version: expected 'v${version}'"

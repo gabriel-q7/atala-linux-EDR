@@ -16,7 +16,7 @@ checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 
 [[package]]
 name = "atala-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "atala-protocol",
  "flate2",
@@ -40,7 +40,7 @@ dependencies = [
 
 [[package]]
 name = "atala-protocol"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "atala-sensor-common",
  "rustix",
@@ -50,7 +50,7 @@ dependencies = [
 
 [[package]]
 name = "atala-sensor-common"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "bitflags"

@@ -22,7 +22,7 @@ checksum = "9b34d609dfbaf33d6889b2b7106d3ca345eacad44200913df5ba02bfd31d2ba9"
 
 [[package]]
 name = "atala"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "atala-core",
  "serde",
@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "atala-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "atala-protocol",
  "flate2",
@@ -46,7 +46,7 @@ dependencies = [
 
 [[package]]
 name = "atala-loadgen"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "atala-protocol",
  "serde_json",
@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "atala-protocol"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "atala-sensor-common",
  "rustix",
@@ -64,7 +64,7 @@ dependencies = [
 
 [[package]]
 name = "atala-sensor"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "atala-protocol",
  "atala-sensor-common",
@@ -76,7 +76,7 @@ dependencies = [
 
 [[package]]
 name = "atala-sensor-common"
-version = "0.1.1"
+version = "0.1.2"
 
 [[package]]
 name = "aya"

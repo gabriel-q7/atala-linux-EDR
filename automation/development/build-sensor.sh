@@ -61,7 +61,7 @@ fi
 ebpf_dir="${ATALA_ROOT}/sensor/ebpf"
 if [[ "${check_only}" == "1" ]]; then
   log_info "Type-checking eBPF programs (nightly, bpfel-unknown-none)"
-  (cd "${ebpf_dir}" && cargo +nightly check --release) || die "${EXIT_FAILURE}" "eBPF type check failed"
+  (cd "${ebpf_dir}" && cargo +nightly check --release --locked) || die "${EXIT_FAILURE}" "eBPF type check failed"
   log_ok "eBPF crate type-checks"
   exit "${EXIT_OK}"
 fi
@@ -69,7 +69,7 @@ fi
 have bpf-linker || die "${EXIT_MISSING_DEP}" "bpf-linker not found on PATH (see sensor/README.md)"
 
 log_info "Building eBPF programs with $(bpf-linker --version 2>/dev/null | head -n 1)"
-(cd "${ebpf_dir}" && cargo +nightly build --release) || die "${EXIT_FAILURE}" "eBPF build failed"
+(cd "${ebpf_dir}" && cargo +nightly build --release --locked) || die "${EXIT_FAILURE}" "eBPF build failed"
 
 object="${ebpf_dir}/target/bpfel-unknown-none/release/atala-sensor-ebpf"
 [[ -s "${object}" ]] || die "${EXIT_FAILURE}" "eBPF build reported success but ${object} is missing"

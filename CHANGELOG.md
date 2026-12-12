@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-12
+
+Supersedes 0.1.1: the `v0.1.1` release run failed in the SCA job, so no
+0.1.1 release was published.
+
+### Fixed — stale eBPF lockfile after a version bump
+
+- `sensor/ebpf/Cargo.lock` still recorded `atala-sensor-common` 0.1.0, so
+  `cargo deny --locked` (SCA) refused it. Refreshed.
+- `automation/release/check-version.sh` (`make release-check`, first job
+  of every release) now fails when any `Cargo.lock` (workspace,
+  `sensor/ebpf`, `fuzz`) records a workspace crate at another version, and
+  says which `cargo update -p` to run.
+- `automation/development/build-sensor.sh` builds and checks the eBPF crate
+  with `--locked`, so a stale lockfile fails the build instead of being
+  rewritten silently.
+
 ## [0.1.1] - 2026-12-12
 
 Supersedes 0.1.0: the `v0.1.0` tag exists but its release run failed in
@@ -591,6 +608,7 @@ First tagged release ([ADR 0014](docs/adr/0014-versioning-and-releases.md)).
 - Disposable QEMU/KVM test VM tooling with isolated defaults.
 - Automation behaviour test suite (TAP).
 
-[Unreleased]: https://github.com/gabriel-q7/atala-linux-EDR/compare/v0.1.1...HEAD
-[0.1.1]: https://github.com/gabriel-q7/atala-linux-EDR/releases/tag/v0.1.1
+[Unreleased]: https://github.com/gabriel-q7/atala-linux-EDR/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/gabriel-q7/atala-linux-EDR/releases/tag/v0.1.2
+[0.1.1]: https://github.com/gabriel-q7/atala-linux-EDR/tree/v0.1.1
 [0.1.0]: https://github.com/gabriel-q7/atala-linux-EDR/tree/v0.1.0

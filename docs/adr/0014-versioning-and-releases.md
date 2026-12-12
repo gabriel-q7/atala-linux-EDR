@@ -59,8 +59,10 @@ Archive contents:
   use a suffix (`0.2.0-rc.1`).
 - **Consistency.** `automation/release/check-version.sh` (`make
   release-check`) fails unless `Cargo.toml`, `deployments/arch/PKGBUILD`
-  (`pkgver`) and a `## [VERSION] - YYYY-MM-DD` section of `CHANGELOG.md`
-  agree, and, with `--tag`, unless the tag is `v` + the version.
+  (`pkgver`), a `## [VERSION] - YYYY-MM-DD` section of `CHANGELOG.md` and
+  the three `Cargo.lock` files (workspace, `sensor/ebpf`, `fuzz`, for the
+  crates that take the workspace version) agree, and, with `--tag`, unless
+  the tag is `v` + the version.
 - **Trigger.** `.github/workflows/release.yml` runs on tags
   `vMAJOR.MINOR.PATCH[-PRE]`: version check, then `ci.yml`, `appsec.yml` and
   `fuzz.yml` (corpus replay) as reusable workflows, and the build. Only when
@@ -84,7 +86,8 @@ Archive contents:
 Releasing:
 
 ```bash
-# 1. set the version in Cargo.toml and deployments/arch/PKGBUILD
+# 1. set the version in Cargo.toml and deployments/arch/PKGBUILD, refresh
+#    the lockfiles (root, sensor/ebpf, fuzz; see CONTRIBUTING.md)
 # 2. move CHANGELOG [Unreleased] entries under "## [X.Y.Z] - <date>"
 make release-check
 git commit -am "chore: release X.Y.Z"
@@ -107,8 +110,14 @@ git push origin main vX.Y.Z
 - First tag: the `v0.1.0` release run failed in the fuzz job (the CI's
   musl build of cargo-fuzz defaulted to the musl target, which ASan
   rejects), so nothing was published. `fuzz.sh` now passes the host triple
-  and 0.1.1 is the first published release; a failed tag is never moved,
+  and 0.1.1 was meant to be the first published release; a failed tag is never moved,
   a new patch version supersedes it.
+- Second tag: the `v0.1.1` run failed in `appsec / sca`. The bump had not
+  refreshed `sensor/ebpf/Cargo.lock` (it depends on `atala-sensor-common`
+  by path), and `cargo deny --locked` refused it; the build job passed
+  because the eBPF build ran without `--locked` and rewrote the lockfile.
+  Now `check-version.sh` checks every lockfile and the eBPF build uses
+  `--locked`; 0.1.2 supersedes 0.1.1.
 
 ## Risks
 

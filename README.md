@@ -195,7 +195,7 @@ or later and the kernel of step 1. Pick a version on the
 as yourself:
 
 ```bash
-VERSION=0.1.1
+VERSION=0.1.2
 BASE=https://github.com/gabriel-q7/atala-linux-EDR/releases/download/v${VERSION}
 curl -fLO "${BASE}/atala-${VERSION}-x86_64-linux-gnu.tar.gz"
 curl -fLO "${BASE}/SHA256SUMS"

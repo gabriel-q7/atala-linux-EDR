@@ -120,7 +120,11 @@ under `[Unreleased]` in `CHANGELOG.md`.
 
 To release (maintainer):
 
-1. Set the version in `Cargo.toml` and `pkgver` in `deployments/arch/PKGBUILD`.
+1. Set the version in `Cargo.toml` and `pkgver` in `deployments/arch/PKGBUILD`,
+   then refresh the three lockfiles: `cargo update -w --offline` at the root,
+   `cargo update -p atala-sensor-common --offline` in `sensor/ebpf` and
+   `cargo update -p atala-core --offline` in `fuzz` (`make release-check`
+   names any lockfile left behind).
 2. Move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD` and
    update the comparison links at the bottom of `CHANGELOG.md`.
 3. `make release-check`, commit, then
