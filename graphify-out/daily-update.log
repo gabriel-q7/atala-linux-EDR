@@ -6,3 +6,23 @@ Updating code graph in . (no LLM needed)...
 Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
 Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
 === ok
+=== 2026-12-10 08:33:58 graphify update .
+Updating code graph in . (no LLM needed)...
+[graphify watch] 50 file(s) not classified (no supported extension or shebang), skipped: .gitignore, LICENSE, Makefile, PKGBUILD, atala-collector.service, atala-reconcile.service (+44 more)
+[graphify watch] warning: 50 of 187 files seen (27%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
+[graphify watch] Incremental: re-extracting 28 of 137 scanned files that changed since the last build.
+  AST cache: 21/49 files served from cache (42%); 28 to extract
+[graphify watch] community set changed since labeling (0 saved labels, 133 communities now; renamed 14 community(ies) by their hub). Run `graphify label` to refresh names with the LLM.
+[graphify watch] Rebuilt: 2233 nodes, 4932 edges, 133 communities
+[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out
+Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
+Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
+=== ok
+=== 2026-12-12 11:37:09 graphify update .
+Updating code graph in . (no LLM needed)...
+[graphify watch] 50 file(s) not classified (no supported extension or shebang), skipped: .gitignore, LICENSE, Makefile, PKGBUILD, atala-collector.service, atala-reconcile.service (+44 more)
+[graphify watch] warning: 50 of 187 files seen (27%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
+[graphify watch] Incremental: none of the 137 scanned files differ from the last build.
+Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
+Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
+=== ok

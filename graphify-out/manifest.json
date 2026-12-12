@@ -42,9 +42,9 @@
     "semantic_hash": ""
   },
   "automation/development/check-repo.sh": {
-    "mtime": 1796575822.8736534,
-    "seen": 1796575832.454853,
-    "ast_hash": "3a504a05d8bcad10389c66497280b64f",
+    "mtime": 1796862122.062757,
+    "seen": 1796902442.4586098,
+    "ast_hash": "422ea061bfaa10941ca5eaf56bff2256",
     "semantic_hash": ""
   },
   "automation/development/format.sh": {
@@ -120,9 +120,9 @@
     "semantic_hash": ""
   },
   "automation/testing/run-tests.sh": {
-    "mtime": 1796694432.5773795,
-    "seen": 1796694511.7634966,
-    "ast_hash": "91f6d1d2859bf78ff41eb1af602e7715",
+    "mtime": 1796856872.8971164,
+    "seen": 1796902442.458634,
+    "ast_hash": "6dccbb78e1d96a60b91e670c3070f0ec",
     "semantic_hash": ""
   },
   "automation/testing/test-sensor-vm.sh": {
@@ -144,15 +144,15 @@
     "semantic_hash": ""
   },
   "cmd/atala/src/cli.rs": {
-    "mtime": 1796687900.9793885,
-    "seen": 1796688560.9914336,
-    "ast_hash": "0738bb791f13590fe2f3b05f98daa3f8",
+    "mtime": 1796856146.6953845,
+    "seen": 1796902442.458641,
+    "ast_hash": "2390e868d5eda95d825b0f98290b89bf",
     "semantic_hash": ""
   },
   "cmd/atala/src/commands.rs": {
-    "mtime": 1796687287.905199,
-    "seen": 1796688560.991436,
-    "ast_hash": "a741389877a1f4dd455d39c9182a8f42",
+    "mtime": 1796862002.0363266,
+    "seen": 1796902442.4586425,
+    "ast_hash": "d46aa8ab75012487981d792df1c3f114",
     "semantic_hash": ""
   },
   "cmd/atala/src/main.rs": {
@@ -234,15 +234,15 @@
     "semantic_hash": ""
   },
   "internal/src/collector.rs": {
-    "mtime": 1796691228.6682804,
-    "seen": 1796692779.0250986,
-    "ast_hash": "167c184826700ade27e9fb8d06de76fc",
+    "mtime": 1796861997.583002,
+    "seen": 1796902442.4586709,
+    "ast_hash": "b6e0a2fdd9e1c2438d0aacf2459660b5",
     "semantic_hash": ""
   },
   "internal/src/config.rs": {
-    "mtime": 1796688375.3980308,
-    "seen": 1796688560.99147,
-    "ast_hash": "5704d4f3ab4450205ed480967c52e2b8",
+    "mtime": 1796857110.4397874,
+    "seen": 1796902442.4586737,
+    "ast_hash": "5bba0010a1ac22300c704506aec7ccc3",
     "semantic_hash": ""
   },
   "internal/src/event_store.rs": {
@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "internal/src/health.rs": {
-    "mtime": 1796687792.453759,
-    "seen": 1796688560.991489,
-    "ast_hash": "01e0afcc3b95f2570dd2254a1a1945be",
+    "mtime": 1796862026.8629446,
+    "seen": 1796902442.4586902,
+    "ast_hash": "5a73c68675fa28ce800c97702c33e7f8",
     "semantic_hash": ""
   },
   "internal/src/inventory/accounts.rs": {
@@ -378,15 +378,15 @@
     "semantic_hash": ""
   },
   "tests/integration/test-automation.sh": {
-    "mtime": 1796692424.7623127,
-    "seen": 1796692779.025241,
-    "ast_hash": "f78da5ad62fc7f73b646401c763fd74b",
+    "mtime": 1796856951.1168892,
+    "seen": 1796902442.4587324,
+    "ast_hash": "63c3c988d62b9527b91c2e068111df7d",
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1796694468.566991,
-    "seen": 1796694511.7635958,
-    "ast_hash": "833d98f94d399e027da47a17e3ae2907",
+    "mtime": 1796864900.8838778,
+    "seen": 1796902442.4587362,
+    "ast_hash": "ec89841b5088241e4cfcc17dbbf6ff89",
     "semantic_hash": ""
   },
   "CONTRIBUTING.md": {
@@ -396,9 +396,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796692703.502717,
-    "seen": 1796692779.0252542,
-    "ast_hash": "5afc52ef43a4d83f7661821fe4dda5d5",
+    "mtime": 1796863510.8266585,
+    "seen": 1796902442.4587383,
+    "ast_hash": "453afe79817e31803e34fc758d2c1d66",
     "semantic_hash": ""
   },
   "adr/0001-implementation-language.md": {
@@ -438,21 +438,21 @@
     "semantic_hash": ""
   },
   "adr/0007-atomic-red-team-scenarios.md": {
-    "mtime": 1796593085.194038,
-    "seen": 1796593089.1192603,
-    "ast_hash": "f1851f1503177d685ae29b3edd19de63",
+    "mtime": 1796864900.8805444,
+    "seen": 1796902442.4587474,
+    "ast_hash": "b238784e78d74632ab7bfd159739958b",
     "semantic_hash": ""
   },
   "adr/README.md": {
-    "mtime": 1796692703.5060503,
-    "seen": 1796692779.0252872,
-    "ast_hash": "c0633c6c2dc645dcb8196eadef75dfc9",
+    "mtime": 1796857097.103156,
+    "seen": 1796902442.4587557,
+    "ast_hash": "0d25f7da2e47dd23f76853559fff9b33",
     "semantic_hash": ""
   },
   "automation/README.md": {
-    "mtime": 1796694468.566991,
-    "seen": 1796694511.7636144,
-    "ast_hash": "91bcac4b6e57fe2020d33a68903bef96",
+    "mtime": 1796864900.8805444,
+    "seen": 1796902442.4587572,
+    "ast_hash": "81c28bf6f6d90f13883f7678e8b9151b",
     "semantic_hash": ""
   },
   "compatibility/README.md": {
@@ -474,9 +474,9 @@
     "semantic_hash": ""
   },
   "deployments/README.md": {
-    "mtime": 1796519067.6822963,
-    "seen": 1796575832.4549432,
-    "ast_hash": "7e93fd169b81bd017804c0e09b748e81",
+    "mtime": 1796863199.7739468,
+    "seen": 1796902442.4587624,
+    "ast_hash": "d3fbae8709810058e95887e17ad13a3c",
     "semantic_hash": ""
   },
   "docs/01-project-overview.md": {
@@ -492,15 +492,15 @@
     "semantic_hash": ""
   },
   "docs/03-system-architecture.md": {
-    "mtime": 1796601722.5440915,
-    "seen": 1796688560.9915862,
-    "ast_hash": "c1d91ef9858e87c3a990f5b76cba0335",
+    "mtime": 1796857022.9400222,
+    "seen": 1796902442.4587662,
+    "ast_hash": "04cbf5c92cb4e1e948b99027f3902654",
     "semantic_hash": ""
   },
   "docs/04-security-model.md": {
-    "mtime": 1796692541.3410869,
-    "seen": 1796692779.02531,
-    "ast_hash": "04b88db11c72b75ace9abfed76ccd8dc",
+    "mtime": 1796863199.7739468,
+    "seen": 1796902442.458768,
+    "ast_hash": "57d270c886ac894537f43f6e7fcb68ee",
     "semantic_hash": ""
   },
   "docs/05-linux-compatibility.md": {
@@ -522,21 +522,21 @@
     "semantic_hash": ""
   },
   "docs/08-testing-strategy.md": {
-    "mtime": 1796694468.5636578,
-    "seen": 1796694511.763629,
-    "ast_hash": "3447c9a331cbc5af1e78b5c7cbad8de7",
+    "mtime": 1796857107.333129,
+    "seen": 1796902442.458773,
+    "ast_hash": "b4208e55994e9fc6445da3ef6da55b9c",
     "semantic_hash": ""
   },
   "docs/09-privacy-policy.md": {
-    "mtime": 1796687478.1966279,
-    "seen": 1796688560.9915967,
-    "ast_hash": "77729e184429fa6368d1d713a6b8467d",
+    "mtime": 1796857004.6367393,
+    "seen": 1796902442.458774,
+    "ast_hash": "fcc0d93cd8fcac4f901a58df3d27cc00",
     "semantic_hash": ""
   },
   "docs/10-development-roadmap.md": {
-    "mtime": 1796692684.129587,
-    "seen": 1796692779.0253243,
-    "ast_hash": "814d07b28df59bcf426b361c93774333",
+    "mtime": 1796863199.7739468,
+    "seen": 1796902442.4587755,
+    "ast_hash": "f15cf102353d2720a198dc364defd372",
     "semantic_hash": ""
   },
   "internal/README.md": {
@@ -588,9 +588,9 @@
     "semantic_hash": ""
   },
   "tests/README.md": {
-    "mtime": 1796694468.566991,
-    "seen": 1796694511.7636425,
-    "ast_hash": "f34f0436497c0701c5e85700d242cdcd",
+    "mtime": 1796857107.333129,
+    "seen": 1796902442.4587884,
+    "ast_hash": "7ca54e02bff42ee5ddf55a474e8b7105",
     "semantic_hash": ""
   },
   "cmd/atala/src/watch_cmds.rs": {
@@ -750,9 +750,9 @@
     "semantic_hash": ""
   },
   "automation/testing/security-checks.sh": {
-    "mtime": 1796692266.920641,
-    "seen": 1796692779.0250187,
-    "ast_hash": "6defaba959943c79d6e738fb941ff7ea",
+    "mtime": 1796856866.8971343,
+    "seen": 1796902442.4586356,
+    "ast_hash": "cab9f494574bbd12e83780962f932952",
     "semantic_hash": ""
   },
   "internal/src/collector_security_tests.rs": {
@@ -780,9 +780,45 @@
     "semantic_hash": ""
   },
   "adr/0011-security-performance-validation.md": {
-    "mtime": 1796692675.2263472,
-    "seen": 1796692779.0252843,
-    "ast_hash": "423d9fa1eef977b8624b76c48fe6c433",
+    "mtime": 1796857097.2531557,
+    "seen": 1796902442.458753,
+    "ast_hash": "bd522484e636c99fa9b5dadadb059264",
+    "semantic_hash": ""
+  },
+  "automation/testing/art_render.py": {
+    "mtime": 1796864842.793994,
+    "seen": 1796902442.4586296,
+    "ast_hash": "d52164fb8b76a26d416c80b5cc26905a",
+    "semantic_hash": ""
+  },
+  "automation/testing/check-units.sh": {
+    "mtime": 1796863180.203986,
+    "seen": 1796902442.4586313,
+    "ast_hash": "0c11ab2b577e8f90224d7a42726c0d27",
+    "semantic_hash": ""
+  },
+  "automation/testing/run-atomics.sh": {
+    "mtime": 1796864868.01061,
+    "seen": 1796902442.4586325,
+    "ast_hash": "4e4046ca9c3d2a17594a9c9b8013ac09",
+    "semantic_hash": ""
+  },
+  "deployments/install.sh": {
+    "mtime": 1796856940.3635864,
+    "seen": 1796902442.4586542,
+    "ast_hash": "aa2579c0dd1f9172359bbb1963939766",
+    "semantic_hash": ""
+  },
+  "adr/0012-per-user-deployment.md": {
+    "mtime": 1796863208.2405965,
+    "seen": 1796902442.4587543,
+    "ast_hash": "00b3c85dbd46385d96d67930ba640049",
+    "semantic_hash": ""
+  },
+  "docs/11-installation-and-operations.md": {
+    "mtime": 1796863510.8266585,
+    "seen": 1796902442.4587765,
+    "ast_hash": "f5d0e7d726f7ff786ed4b621951f9328",
     "semantic_hash": ""
   }
 }
