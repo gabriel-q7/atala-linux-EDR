@@ -1,22 +1,23 @@
 # AppSec baseline (ADR 0013): secret scanning, SAST and SCA with the same
 # scripts as `make security-*`. Instead of GitHub code scanning (paid on a
 # private repository), the scripts report findings as annotations on the
-# pull request diff and as a Markdown table in the job summary; the full
+# commit and as a Markdown table in the job summary; the full
 # reports (SARIF, JSON) are workflow artifacts, importable into a
 # self-hosted DefectDojo if a findings dashboard is ever needed.
 
 name: appsec
 
+# Not on every push or pull request: weekly, on demand, and as a gate of
+# every release (release.yml calls it for each v* tag). Between runs, the
+# gitleaks hooks (`make install-hooks`) and `make security` cover changes.
 on:
-  push:
-    branches: [main]
-  pull_request:
-  # Called by release.yml for every v* tag.
-  workflow_call:
   schedule:
-    # Weekly, so new advisories against unchanged lock files are noticed.
+    # Mondays 06:17 UTC: new advisories against unchanged lock files, and
+    # secrets or SAST findings that reached main during the week.
     - cron: "17 6 * * 1"
   workflow_dispatch:
+  # Called by release.yml for every v* tag.
+  workflow_call:
 
 permissions:
   contents: read

@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed — AppSec weekly, releases only from tags
+
+- The `appsec` workflow (secrets, SAST, SCA) no longer runs on every push
+  to `main` or pull request: it runs weekly (Mondays 06:17 UTC), on demand
+  (`workflow_dispatch`) and as a gate of every release tag. Run
+  `make security` and install the gitleaks hooks (`make install-hooks`)
+  to catch findings before that.
+- `release.yml` stays the only publishing workflow and runs only for
+  `v*` tags; its header says so.
+
 ## [0.1.0] - 2026-12-12
 
 First tagged release ([ADR 0014](docs/adr/0014-versioning-and-releases.md)).

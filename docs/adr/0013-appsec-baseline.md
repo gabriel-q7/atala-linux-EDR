@@ -108,7 +108,8 @@ Rules and policies:
   `tests/scenarios/` are read-only corpus. `atala-core` exposes its private
   mtree parser only under the `fuzzing` feature.
 - CI: `.github/workflows/ci.yml` (`make check-strict`), `appsec.yml`
-  (secrets, SAST, SCA on push, pull request and weekly), `fuzz.yml` (corpus
+  (secrets, SAST, SCA weekly, on demand and before every release tag, not
+  on each push or pull request), `fuzz.yml` (corpus
   replay on pull requests touching parsers, 300 s per target weekly).
   `permissions: contents: read`, `persist-credentials: false`, actions
   pinned by commit SHA. No automated update bot: the weekly `appsec` run
@@ -163,8 +164,13 @@ semgrep workflow rules, and every parser change the corpus replay.
   with `--container`.
 - The hooks are opt-in and can be bypassed with `--no-verify`; unlike
   server-side push protection they do not protect clones that never ran
-  `make install-hooks`. CI scans every push, but only after the secret has
-  reached GitHub, so it must still be rotated.
+  `make install-hooks`. CI scans the full history weekly and before each
+  release, so a secret that bypassed the hooks can sit on GitHub for up to
+  a week before it is reported, and must still be rotated.
+- AppSec findings no longer appear on pull requests: a pull request that
+  adds a vulnerable dependency or an `ERROR` semgrep finding merges unless
+  the author ran `make security`; the weekly run or the release gate
+  catches it later. A release cannot be published with such a finding.
 - Dependency and action updates are manual. A crate update without an
   advisory (or a moved action release) is only noticed when someone looks.
 - Annotations have no state: a finding reappears on every run until fixed,

@@ -29,7 +29,8 @@ make check    # format check, lint, tests, repository checks
 ```
 
 `make check` must pass before a pull request is opened, and `make security`
-should (see [ADR 0013](docs/adr/0013-appsec-baseline.md)). If ShellCheck or shfmt
+should: CI runs the AppSec checks only weekly and when a release is tagged
+(see [ADR 0013](docs/adr/0013-appsec-baseline.md)). If ShellCheck or shfmt
 are not installed, those checks are reported as SKIPPED; CI uses
 `make check-strict`, where skipped checks fail.
 
@@ -105,7 +106,8 @@ obviously fake values. Run `make install-hooks` once per clone: gitleaks
 then checks staged changes before each commit and the outgoing commits
 before each push, and blocks on a finding (add `APPSEC_FLAGS=--container`
 if gitleaks is not installed). `make security-secrets` scans the tree and
-the whole history; CI runs it on every push. A secret that reached a commit
+the whole history; CI runs it weekly and before every release, not on each
+push, so the hooks are the first line. A secret that reached a commit
 is rotated first, then removed from history.
 
 ## Versions and releases

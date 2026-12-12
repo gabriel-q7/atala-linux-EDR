@@ -1,4 +1,6 @@
-# Release (ADR 0014). Pushing a tag vMAJOR.MINOR.PATCH (optionally with a
+# Release (ADR 0014). The only workflow that publishes anything, and only
+# for a tag: no branch push, schedule or manual run can trigger it. Pushing a
+# tag vMAJOR.MINOR.PATCH (optionally with a
 # -pre-release suffix) runs every check, builds the release archive and
 # publishes a GitHub Release with:
 #   atala-<version>-x86_64-linux-gnu.tar.gz   binaries + installer + units
