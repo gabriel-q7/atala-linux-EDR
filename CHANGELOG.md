@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
+First tagged release ([ADR 0014](docs/adr/0014-versioning-and-releases.md)).
+
+### Added — versioned releases with downloadable binaries
+
+- Semantic versioning: the version in `Cargo.toml` (`[workspace.package]`)
+  is the only source; tags are `vMAJOR.MINOR.PATCH`.
+  `automation/release/check-version.sh` checks it against the Arch
+  `PKGBUILD` and this file.
+- `.github/workflows/release.yml`: a `v*` tag runs the CI, AppSec and fuzz
+  workflows (as reusable workflows), builds the release archive and
+  publishes a GitHub Release with `atala-<version>-x86_64-linux-gnu.tar.gz`,
+  `SHA256SUMS` and the version's notes from this file.
+- `automation/release/build-release.sh` (`make dist`): reproducible
+  archive with both binaries (eBPF object embedded), the installer, units,
+  example configuration and operations guide.
+- `deployments/install.sh` installs the bundled `bin/` binaries when run
+  from an extracted release archive, without building.
+- README: optional installation from a release archive.
+
 ### Removed — Dependabot
 
 - `.github/dependabot.yml` is gone. Dependency and action updates are made
@@ -546,3 +567,6 @@ All notable changes to this project are documented here. The format follows
 - Report generation and aggregation from evidence.
 - Disposable QEMU/KVM test VM tooling with isolated defaults.
 - Automation behaviour test suite (TAP).
+
+[Unreleased]: https://github.com/gabriel-q7/atala-linux-EDR/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/gabriel-q7/atala-linux-EDR/releases/tag/v0.1.0

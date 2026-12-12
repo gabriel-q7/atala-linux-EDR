@@ -83,6 +83,18 @@ files only.
 To keep collecting while the user is logged out, turn on lingering:
 `loginctl enable-linger <user>`.
 
+### From a release archive (no build)
+
+Every tag `vX.Y.Z` publishes `atala-X.Y.Z-x86_64-linux-gnu.tar.gz` and
+`SHA256SUMS` on the GitHub Releases page
+([ADR 0014](adr/0014-versioning-and-releases.md)). Check the checksum,
+extract, and run `deployments/install.sh install` from the extracted
+directory as the monitored user. Run from an archive, the installer takes
+the binaries in `bin/` and never builds (`--build` is refused); everything
+else (sudo, units, manifest, `--dry-run`, `--destdir`) is the same as from
+a checkout. The binaries need glibc 2.35 or later and `libsqlite3.so.0`.
+The README has the full command list.
+
 ### Arch Linux and Manjaro package
 
 ```bash
@@ -137,7 +149,8 @@ git pull && deployments/install.sh install
 ```
 
 It rebuilds, replaces the files, keeps `/etc/atala/sensor.env` and restarts
-the services.
+the services. From a release archive: extract the newer archive and run its
+`deployments/install.sh install`; nothing is rebuilt.
 
 With the Arch package, rebuild it with `makepkg -sif`, then restart the
 services, because pacman does not:

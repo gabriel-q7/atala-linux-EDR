@@ -20,6 +20,13 @@ on:
       seconds:
         description: Seconds per target
         default: "300"
+  # Called by release.yml for every v* tag, with smoke: true.
+  workflow_call:
+    inputs:
+      smoke:
+        description: Replay the corpus only
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -46,11 +53,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libsqlite3-dev jq
-      - name: Replay corpus (pull requests)
-        if: github.event_name == 'pull_request'
+      - name: Replay corpus (pull requests and releases)
+        if: github.event_name == 'pull_request' || inputs.smoke == true
         run: automation/security/fuzz.sh --smoke --strict --output-dir appsec-out
       - name: Fuzz every target
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && inputs.smoke != true
         env:
           SECONDS_PER_TARGET: ${{ inputs.seconds || '300' }}
         run: automation/security/fuzz.sh --time "${SECONDS_PER_TARGET}" --strict --output-dir appsec-out

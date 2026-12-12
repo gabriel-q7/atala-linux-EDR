@@ -7,6 +7,9 @@
 /results/*
 !/results/README.md
 
+# Release archives (automation/release/build-release.sh)
+/dist/
+
 # Generated reports (templates stay versioned)
 /reports/generated/
 

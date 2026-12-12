@@ -14,7 +14,8 @@
 # builds both binaries as that user (eBPF object included), then re-runs
 # itself with sudo to copy files and enable and (re)start the units. Running
 # it again after `git pull` upgrades. Run with sudo and --bin-dir to install
-# binaries built elsewhere. Every change is printed first; --dry-run prints and
+# binaries built elsewhere. From an extracted release archive (ADR 0014) it
+# installs the binaries shipped in bin/ and never builds. Every change is printed first; --dry-run prints and
 # changes nothing. With --destdir it stages files for a package and never
 # calls systemctl.
 #
@@ -25,6 +26,10 @@ set -Eeuo pipefail
 readonly EXIT_OK=0 EXIT_FAILURE=1 EXIT_USAGE=2
 SRC_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly SRC_ROOT
+# A release archive ships built binaries in bin/ and no sources.
+RELEASE_BUNDLE=0
+[[ -f "${SRC_ROOT}/Cargo.toml" || ! -x "${SRC_ROOT}/bin/atala" ]] || RELEASE_BUNDLE=1
+readonly RELEASE_BUNDLE
 readonly USER_UNITS=(atala-collector.service atala-reconcile.service atala-snapshot.service atala-snapshot.timer)
 # Units enabled in the user's manager (atala-snapshot.service runs from its timer).
 readonly USER_ENABLE=(atala-collector.service atala-reconcile.service atala-snapshot.timer)
@@ -58,7 +63,8 @@ Options:
                   /usr/lib/systemd for /usr, else /etc/systemd.
   --destdir DIR   Stage under DIR (for packages): no systemctl, no root needed.
   --bin-dir DIR   Directory holding built atala and atala-sensor
-                  (default: target/release next to this script).
+                  (default: target/release next to this script, or bin/ in
+                  an extracted release archive, which never builds).
   --build         Build them first: the default when not run as root. Needs
                   Rust (rustup), nightly with rust-src and bpf-linker; every
                   missing tool is listed with its install command.
@@ -147,12 +153,15 @@ is_root=0
 [[ "${user}" =~ ^[a-z_][a-z0-9_.-]*[$]?$ || -z "${user}" ]] || die "${EXIT_USAGE}" "invalid user name: ${user}"
 [[ "${purge}" == 0 || "${command}" == "uninstall" ]] || die "${EXIT_USAGE}" "--purge-data is only valid with uninstall"
 ((purge == 0 || yes == 1)) || die "${EXIT_USAGE}" "--purge-data removes data; add --yes to confirm"
+if [[ "${build}" == 1 && "${RELEASE_BUNDLE}" == 1 ]]; then
+  die "${EXIT_USAGE}" "--build needs a source checkout; this release archive ships its binaries in bin/"
+fi
 if [[ "${build}" == 1 && "${is_root}" == 1 ]]; then
   die "${EXIT_USAGE}" "--build runs cargo, which must not run as root: run install.sh without sudo; it asks for sudo itself"
 fi
 if [[ -z "${build}" ]]; then
   build=0
-  [[ "${is_root}" == 1 || -n "${bin_dir}" ]] || build=1
+  [[ "${is_root}" == 1 || -n "${bin_dir}" || "${RELEASE_BUNDLE}" == 1 ]] || build=1
 fi
 
 # --- layout -----------------------------------------------------------------------
@@ -196,7 +205,10 @@ unit_text() {
 }
 
 do_install() {
-  [[ -n "${bin_dir}" ]] || bin_dir="${SRC_ROOT}/target/release"
+  if [[ -z "${bin_dir}" ]]; then
+    bin_dir="${SRC_ROOT}/target/release"
+    [[ "${RELEASE_BUNDLE}" == 0 ]] || bin_dir="${SRC_ROOT}/bin"
+  fi
   ((build == 0)) || build_binaries
   elevate_if_needed
   if [[ -z "${dry}" ]]; then
@@ -339,13 +351,16 @@ warn_other_installs() {
 
 next_steps() {
   warn_other_installs
+  local upgrade="git pull, then run deployments/install.sh install again"
+  [[ "${RELEASE_BUNDLE}" == 0 ]] ||
+    upgrade="extract the new release archive, then run its deployments/install.sh install"
   cat >&2 <<EOF
 
 Next steps (docs: ${docdir}/operations.md):
   - Check:   atala status        (then: atala health; atala events sessions)
   - Desktop: atala notifications test   (high alerts pop up by default)
   - Config:  atala config init   (optional: write a config to edit)
-  - Upgrade: git pull, then run deployments/install.sh install again
+  - Upgrade: ${upgrade}
   - To collect while ${user:-the user} is logged out: sudo loginctl enable-linger ${user:-NAME}
 EOF
 }

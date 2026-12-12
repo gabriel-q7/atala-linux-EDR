@@ -1,0 +1,111 @@
+# Release (ADR 0014). Pushing a tag vMAJOR.MINOR.PATCH (optionally with a
+# -pre-release suffix) runs every check, builds the release archive and
+# publishes a GitHub Release with:
+#   atala-<version>-x86_64-linux-gnu.tar.gz   binaries + installer + units
+#   SHA256SUMS
+# and the version's CHANGELOG section as notes. The tag must equal
+# "v" + the version in Cargo.toml (automation/release/check-version.sh).
+#
+#   git tag -a v0.1.0 -m "Atala Linux 0.1.0" && git push origin v0.1.0
+
+name: release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tag matches Cargo.toml, PKGBUILD and CHANGELOG
+        run: automation/release/check-version.sh --tag "${GITHUB_REF_NAME}"
+
+  ci:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  appsec:
+    needs: version
+    uses: ./.github/workflows/appsec.yml
+
+  fuzz:
+    needs: version
+    uses: ./.github/workflows/fuzz.yml
+    with:
+      smoke: true
+
+  build:
+    needs: version
+    # Oldest supported runner: glibc 2.35, so the binaries run on older
+    # distributions too.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: nightly
+          components: rust-src
+      # Installed last, so stable stays the default toolchain.
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: bpf-linker
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libsqlite3-dev
+      - name: Build the release archive
+        run: automation/release/build-release.sh --tag "${GITHUB_REF_NAME}" --output-dir dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: dist/
+          retention-days: 7
+
+  publish:
+    needs: [ci, appsec, fuzz, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release and upload its assets
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: dist
+      - name: Verify checksums
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=()
+          [[ "${TAG}" != *-* ]] || prerelease=(--prerelease)
+          gh release create "${TAG}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --verify-tag \
+            --title "Atala Linux ${TAG#v}" \
+            --notes-file dist/RELEASE_NOTES.md \
+            "${prerelease[@]}" \
+            dist/*.tar.gz dist/SHA256SUMS

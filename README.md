@@ -183,6 +183,40 @@ change them with `sudo systemctl restart "atala-sensor@$(id -u).service"`.
   and the file `/etc/atala/sensor.env` are kept; `--purge-data --yes`
   removes them too.
 
+### Optional: install a prebuilt release (no Rust toolchain)
+
+Each version tag publishes a GitHub Release with a ready-built archive
+([ADR 0014](docs/adr/0014-versioning-and-releases.md)): both binaries
+(eBPF object included), the installer, the systemd units and the guide.
+Requirements: x86_64, glibc 2.35 or later (Ubuntu 22.04, Debian 12, Fedora
+36, Arch and newer), the system SQLite library (`libsqlite3`), systemd 254
+or later and the kernel of step 1. Pick a version on the
+[Releases page](https://github.com/gabriel-q7/atala-linux-EDR/releases), then,
+as yourself:
+
+```bash
+VERSION=0.1.0
+BASE=https://github.com/gabriel-q7/atala-linux-EDR/releases/download/v${VERSION}
+curl -fLO "${BASE}/atala-${VERSION}-x86_64-linux-gnu.tar.gz"
+curl -fLO "${BASE}/SHA256SUMS"
+sha256sum -c SHA256SUMS                  # must print: OK
+tar -xzf "atala-${VERSION}-x86_64-linux-gnu.tar.gz"
+cd "atala-${VERSION}-x86_64-linux-gnu"
+deployments/install.sh install --dry-run  # optional: print every change, make none
+deployments/install.sh install
+```
+
+While the repository is private, `curl` cannot fetch the files: download
+them with `gh release download "v${VERSION}" -R gabriel-q7/atala-linux-EDR`
+(GitHub CLI, signed in with access to the repository) or from the Releases
+page, then continue from `sha256sum -c`.
+
+The installer uses the archive's `bin/` binaries and does not build; it
+then works exactly as in step 2 and step 3 applies unchanged. **Upgrade:**
+download and extract the newer archive and run its
+`deployments/install.sh install`. **Uninstall:** `deployments/install.sh
+uninstall` from any extracted archive.
+
 ### Alternative: Arch Linux / Manjaro package
 
 ```bash

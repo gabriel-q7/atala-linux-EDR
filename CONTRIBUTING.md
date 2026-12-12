@@ -108,6 +108,26 @@ if gitleaks is not installed). `make security-secrets` scans the tree and
 the whole history; CI runs it on every push. A secret that reached a commit
 is rotated first, then removed from history.
 
+## Versions and releases
+
+Atala follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
+([ADR 0014](docs/adr/0014-versioning-and-releases.md)). The version lives
+only in `[workspace.package]` of `Cargo.toml`. Before 1.0.0, MINOR may break
+compatibility and PATCH is for fixes. Every pull request adds its entry
+under `[Unreleased]` in `CHANGELOG.md`.
+
+To release (maintainer):
+
+1. Set the version in `Cargo.toml` and `pkgver` in `deployments/arch/PKGBUILD`.
+2. Move the `[Unreleased]` entries under `## [X.Y.Z] - YYYY-MM-DD` and
+   update the comparison links at the bottom of `CHANGELOG.md`.
+3. `make release-check`, commit, then
+   `git tag -a vX.Y.Z -m "Atala Linux X.Y.Z" && git push origin main vX.Y.Z`.
+
+The tag starts `.github/workflows/release.yml`: all checks, then the build
+and the GitHub Release with the archive and `SHA256SUMS`. `make dist`
+builds the same archive locally under `dist/`.
+
 ## Reporting security issues
 
 Do not open a public issue for a vulnerability in Atala itself. Contact the

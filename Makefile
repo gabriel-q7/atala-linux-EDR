@@ -199,6 +199,17 @@ security-strict: ## Like security, but a skipped tool fails (CI)
 	$(AUTO)/testing/run-tests.sh --suite security || rc=1; \
 	exit $$rc
 
+##@ Release (ADR 0014)
+.PHONY: version release-check dist
+version: ## Print the version (Cargo.toml [workspace.package])
+	@$(AUTO)/release/check-version.sh 2>/dev/null
+
+release-check: ## Check the version in Cargo.toml, PKGBUILD and CHANGELOG agree
+	@$(AUTO)/release/check-version.sh >/dev/null
+
+dist: ## Build the release archive and SHA256SUMS under dist/ (nightly + bpf-linker)
+	@$(AUTO)/release/build-release.sh
+
 ##@ Installation (Phase 7)
 .PHONY: install-dry-run package-arch
 install-dry-run: ## Show what deployments/install.sh would install (changes nothing)

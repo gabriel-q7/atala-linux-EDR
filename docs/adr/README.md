@@ -32,6 +32,7 @@ style with sections required by `check-repo.sh`:
 | [0011](0011-security-performance-validation.md) | Security and performance validation (Phase 6) | Accepted (Phase 6; one host, KVM guests on kernel 6.12) |
 | [0012](0012-per-user-deployment.md) | Per-user deployment with systemd (Phase 7) | Accepted (Phase 7; units verified and scored on systemd 262; sensor unit not yet started under systemd) |
 | [0013](0013-appsec-baseline.md) | Application security baseline: secrets, SAST, SCA, fuzzing | Accepted (all checks run on one host; GitHub workflows not run yet) |
+| [0014](0014-versioning-and-releases.md) | Semantic versioning and tag-triggered binary releases | Accepted (archive built and staged locally; release workflow not run yet) |
 
 SQLite (ADR 0004) is implemented and tested in Phases 1–5, and the Unix
 socket transport (ADR 0003) in Phase 2. The Aya loader and Rust eBPF

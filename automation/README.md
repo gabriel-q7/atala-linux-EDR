@@ -46,6 +46,8 @@ configuration or loads eBPF programs.**
 | `security/sca.sh` | cargo-deny on the workspace, eBPF and fuzz lock files per `deny.toml`; cargo-audit or (`--container`) osv-scanner as advisory-only fallbacks | writes `results/security/` |
 | `security/git-hooks.sh` | Secret push protection: `install`/`uninstall`/`status` of gitleaks `pre-commit` (staged changes) and `pre-push` (outgoing commits) hooks in this clone; refuses to overwrite other hooks; `--dry-run` | writes the clone's hooks directory (`install`, `uninstall`) |
 | `security/fuzz.sh` | cargo-fuzz targets in `fuzz/`, timed (`--time`) or corpus replay (`--smoke`); crash inputs copied to the evidence | writes `fuzz/corpus`, `fuzz/artifacts`, `results/security/` |
+| `release/check-version.sh` | Version in `Cargo.toml`, `PKGBUILD` and `CHANGELOG.md` agree (and match `--tag`); `--notes` extracts the release notes (ADR 0014) | no (`--notes` writes a file) |
+| `release/build-release.sh` | Release build, reproducible `atala-<version>-<arch>-linux-gnu.tar.gz` with binaries, installer, units and docs, plus `SHA256SUMS` and `RELEASE_NOTES.md` | writes `target/`, `dist/` |
 | `evidence/collect-system-info.sh` | Run metadata JSON | optional file |
 | `evidence/generate-manifest.sh` | Create/verify `manifest.sha256` | writes manifest |
 | `evidence/collect-diagnostics.sh` | eBPF indicators, filtered kernel log, Atala service logs | writes `results/diagnostics/` |

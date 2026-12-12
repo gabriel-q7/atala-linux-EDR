@@ -11,6 +11,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Called by release.yml for every v* tag.
+  workflow_call:
   schedule:
     # Weekly, so new advisories against unchanged lock files are noticed.
     - cron: "17 6 * * 1"
