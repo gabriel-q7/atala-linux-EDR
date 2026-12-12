@@ -28,7 +28,8 @@ make fmt      # apply formatting (shfmt + rustfmt)
 make check    # format check, lint, tests, repository checks
 ```
 
-`make check` must pass before a pull request is opened. If ShellCheck or shfmt
+`make check` must pass before a pull request is opened, and `make security`
+should (see [ADR 0013](docs/adr/0013-appsec-baseline.md)). If ShellCheck or shfmt
 are not installed, those checks are reported as SKIPPED; CI uses
 `make check-strict`, where skipped checks fail.
 
@@ -40,7 +41,11 @@ are not installed, those checks are reported as SKIPPED; CI uses
   until a reviewed need exists (the eBPF loader may require an exception).
 - `cargo clippy -D warnings` and `cargo fmt` clean.
 - Every new dependency needs a one-line justification in the PR. Prefer the
-  standard library.
+  standard library. It must pass `make security-sca` (cargo-deny: no known
+  advisory, licence on the allow list in `deny.toml`, crates.io only).
+- A change to a parser of untrusted input (IPC, D-Bus, `/proc`, package
+  databases, TOML) keeps its fuzz target in `fuzz/` working; a crash found by
+  `make security-fuzz` becomes a regression test.
 - Errors are explicit; no silent fallbacks when a monitoring feature is
   unavailable.
 
@@ -92,6 +97,13 @@ change the rule explicitly and say why.
 
 Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`,
 `refactor:`), imperative mood, English.
+
+## Secrets
+
+Never commit credentials, tokens or private keys, not even in tests: use
+obviously fake values. `make security-secrets` (gitleaks) scans the tree and
+the whole history; CI runs it on every push. A secret that reached a commit
+is rotated first, then removed from history.
 
 ## Reporting security issues
 

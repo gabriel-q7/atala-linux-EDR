@@ -1,0 +1,3 @@
+# cargo-fuzz instruments with sanitizer flags that need nightly Rust.
+[toolchain]
+channel = "nightly"

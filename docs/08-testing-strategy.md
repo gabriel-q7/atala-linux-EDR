@@ -12,6 +12,7 @@
 | End-to-end | Install → run → synthetic activity → alert visible in CLI | VM with systemd | [Planned]. Phase 7 delivers the installation; booting a systemd guest is still open (ADR 0012) |
 | Installation | `install.sh` staged with `--destdir`: modes, unit paths, `sensor.env` kept, uninstall by manifest, `--dry-run` changes nothing; `atala config init/path/show`; `makepkg` builds and checks the Arch package | Host, unprivileged (`tests/integration/test-automation.sh`, `make package-arch`) | [Implemented] Phase 7 |
 | Security | Static privilege checks (`security-checks.sh`: spawning, signals, privilege changes, file writes, network code, `unsafe`, eBPF program types); hostile IPC input over real sockets; peer checks on both ends; terminal escaping; systemd units (`check-units.sh`: verify, exposure thresholds, hardening policy, user units run hardened) | Host (`make test-security`) | [Implemented] Phase 6; units Phase 7 |
+| AppSec | Secret scanning (gitleaks, tree and history); SAST (semgrep repository rules, Clippy security report); SCA (cargo-deny on the three lock files); coverage-guided fuzzing of eight parser targets (cargo-fuzz). See [ADR 0013](adr/0013-appsec-baseline.md) and docs/04 §4.9 | Host (`make security`, `make security-*`); GitHub Actions (`appsec`, `fuzz`) | [Implemented] |
 | Detection quality | Benign-scenario corpus (`tests/scenarios/benign/`) through the rules; known false positives listed per scenario | Host (`make test-quality`) | [Implemented] Phase 6 (7 scenarios, 75 facts, 26 known alerts) |
 | Performance | Collector ingest (`measure-ingest.sh` with `atala-loadgen`): throughput, event accounting, CPU, peak RSS, idle; sensor idle and exec-flood loss in a VM (`test-sensor-vm.sh --mode storm`) | Host and KVM guest (`make test-performance`, `make benchmark-ingest`, `make test-sensor-storm`) | [Implemented] Phase 6; the 30-minute idle protocol of docs/06 §6.3 not yet run |
 | Compatibility | Sensor and inventory across kernels and distributions | VMs per distro/kernel | Kernel 6.12 only (probe, run, storm); others [Planned] |
@@ -26,6 +27,9 @@ make test-quality    # rule fixtures + benign scenarios
 make test-performance  # short ingest benchmark (about a minute)
 make test-sensor-storm # kernel event loss in a KVM guest (needs make sensor)
 make test-integration  # sensor → collector → detect in a KVM guest, with evidence
+make security          # secrets, SAST, SCA, fuzz corpus replay, security suite
+make security APPSEC_FLAGS=--container  # pinned scanner images for missing tools
+make security-fuzz FUZZ_TIME=300        # fuzz every parser target (nightly + cargo-fuzz)
 automation/testing/run-tests.sh --help
 ```
 

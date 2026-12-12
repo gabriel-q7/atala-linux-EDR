@@ -13,7 +13,7 @@ publish = false
 atala-sensor-common = { path = "../../sensor/common" }
 # Versioned event schema and JSON frames (ADR 0003).
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 # SO_PEERCRED and clocks without `unsafe` in this repository.
 rustix = { version = "1.1.6", features = ["net", "process", "time"] }
 

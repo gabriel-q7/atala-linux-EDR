@@ -6,6 +6,51 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — application security baseline (ADR 0013)
+
+- Secret scanning: `automation/security/scan-secrets.sh` runs gitleaks on
+  the working tree and the whole git history with `.gitleaks.toml`
+  (`make security-secrets`).
+- SAST: `automation/security/sast.sh` runs semgrep with repository rules
+  (`automation/security/semgrep/atala.yml`: shell as program,
+  `allow(unsafe_code)`, MD5 outside integrity, SQL built with `format!`,
+  `curl | sh`, unguarded `rm -r "$VAR/"`, `sudo` in automation, unpinned
+  actions, untrusted workflow expressions, `pull_request_target`) and a
+  report-only Clippy pass with security lints (`make security-sast`).
+- SCA: `deny.toml` (advisories, yanked, licences, sources, wildcards) and
+  `automation/security/sca.sh` for the three lock files (workspace, eBPF,
+  fuzz), with cargo-audit and
+  osv-scanner fallbacks (`make security-sca`). Triage log in
+  `docs/security/advisories.md`.
+- Fuzzing: a cargo-fuzz crate in `fuzz/` with eight targets (IPC frames,
+  kernel records, tracefs formats, configuration, rules and globs, mtree,
+  D-Bus replies, inventory parsers), seeds in `fuzz/seeds/` and
+  `automation/security/fuzz.sh` (`make security-fuzz`,
+  `make security-fuzz-smoke`). `atala-core` gains a `fuzzing` feature that
+  exposes its mtree parser to the fuzz target only.
+- `make security`, `make security-strict` and `make security-dynamic`;
+  `APPSEC_FLAGS=--container` uses pinned gitleaks, semgrep and osv-scanner
+  images.
+- GitHub Actions: `ci.yml` (`make check-strict`), `appsec.yml` (secrets,
+  SAST, SCA; weekly too) and `fuzz.yml` (corpus replay on pull requests,
+  weekly fuzzing), with read-only tokens and actions pinned by SHA;
+  Dependabot for cargo and actions.
+- docs/04 §4.9 describes the program; docs/08, `CONTRIBUTING.md` and
+  `automation/README.md` list the new checks.
+
+### Fixed — found by the first AppSec run
+
+- `inventory::network::decode_address` panicked on a 32-byte address with a
+  multi-byte character (byte-offset slicing). It now accepts hex digits
+  only. Found by the `inventory` fuzz target; regression test added.
+- `serde_json` 1.0.154 → 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and
+  yanked `serde` 1.0.229 → 1.0.230, in `Cargo.lock` and
+  `sensor/ebpf/Cargo.lock`. The minimum `serde_json` requirement is now
+  1.0.157.
+- RUSTSEC-2026-0459 (`libsqlite3-sys`, bundled SQLite) is ignored in
+  `deny.toml`: only the optional `bundled-sqlite` feature is affected and
+  the fix needs Rust 1.89.
+
 ### Changed — roadmap organised in milestones
 
 - `docs/10-development-roadmap.md` groups Phases 0–7 as Milestone 1

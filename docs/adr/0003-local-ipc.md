@@ -85,8 +85,9 @@ gRPC and TCP are rejected (dependencies, network exposure).
 1. Implement and fuzz the frame decoder (Phase 2). Implemented in
    `internal/protocol/src/frame.rs` (`SOCK_STREAM`, `u32` LE length, JSON,
    default 64 KiB) with unit tests for oversized, truncated, empty and
-   malformed frames and a pseudo-random input test; a coverage-guided fuzzer
-   is not set up yet. Peer-UID rejection and invalid-message handling are
+   malformed frames and a pseudo-random input test. A coverage-guided fuzzer
+   (cargo-fuzz target `frame`) was added on 2026-12-12
+   ([ADR 0013](0013-appsec-baseline.md)). Peer-UID rejection and invalid-message handling are
    tested with real sockets in `internal/src/collector.rs`.
 2. Done (Phase 6, ADR 0011): wrong UID rejected, oversized and malformed
    frames end the session with a reason, pseudo-random byte streams over
@@ -97,4 +98,4 @@ gRPC and TCP are rejected (dependencies, network exposure).
 3. Throughput measured for the user-space path with `atala-loadgen`
    (`measure-ingest.sh`; numbers in
    [06-performance-requirements.md](../06-performance-requirements.md)).
-   A coverage-guided fuzzer is still not set up.
+   The coverage-guided fuzzer came later ([ADR 0013](0013-appsec-baseline.md)).

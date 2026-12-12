@@ -1,0 +1,23 @@
+# gitleaks configuration (ADR 0013). Used by automation/security/scan-secrets.sh
+# and .github/workflows/appsec.yml.
+#
+# The default ruleset applies. Every allowlist entry below states why it is
+# safe; add one only for a reviewed false positive, never for a real secret
+# (rotate it instead, see docs/04-security-model.md section 4.9).
+
+title = "Atala Linux"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Build output, generated evidence and caches: not source, never committed"
+paths = [
+  '''^target/''',
+  '''^sensor/ebpf/target/''',
+  '''^fuzz/(target|corpus|artifacts|coverage)/''',
+  '''^results/''',
+  '''^reports/generated/''',
+  '''^graphify-out/''',
+  '''^deployments/arch/(src|pkg)/''',
+]

@@ -1,0 +1,150 @@
+# Atala Linux SAST rules for semgrep (ADR 0013), run offline by
+# automation/security/sast.sh and in .github/workflows/appsec.yml.
+#
+# Severity is the gate: ERROR fails the run, WARNING is reported for review.
+# A reviewed exception is marked in the code with
+#   // nosemgrep: <rule-id>   (or # nosemgrep: <rule-id> in shell and YAML)
+# together with the reason on the same or previous line.
+#
+# These rules complement, and do not replace, the reviewed call-site lists of
+# automation/testing/security-checks.sh (spawning, signals, privilege changes,
+# file writes, network code) and Clippy.
+
+rules:
+  # --------------------------------------------------------------------------
+  # Rust
+  # --------------------------------------------------------------------------
+  - id: atala-rust-shell-exec
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      A shell is started as a program. Atala never passes data to a shell
+      (docs/04-security-model.md section 4.7): run the program directly with
+      fixed arguments through platform::run_command.
+    patterns:
+      - pattern-either:
+          - pattern: Command::new($P)
+          - pattern: std::process::Command::new($P)
+      - metavariable-regex:
+          metavariable: $P
+          regex: ^"(/usr)?(/bin/)?(sh|bash|dash|zsh|ksh|busybox)"$
+    metadata:
+      cwe: "CWE-78: OS Command Injection"
+
+  - id: atala-rust-sql-format
+    languages: [rust]
+    severity: WARNING
+    message: >-
+      SQL text is built with format!. Only compile-time constants (table and
+      column lists, limits) may be interpolated; every value must be a bound
+      parameter (?1, ?2, ...). Review that the interpolated names are constants.
+    pattern-either:
+      - pattern: $C.execute(&format!(...), ...)
+      - pattern: $C.execute_batch(&format!(...))
+      - pattern: $C.prepare(&format!(...))
+      - pattern: $C.prepare_cached(&format!(...))
+      - pattern: $C.query_row(&format!(...), ...)
+    metadata:
+      cwe: "CWE-89: SQL Injection"
+
+  - id: atala-rust-allow-unsafe
+    languages: [rust]
+    severity: ERROR
+    message: >-
+      unsafe_code is forbidden workspace-wide. An exception needs an ADR and a
+      reviewed entry in automation/testing/security-checks.sh.
+    pattern-regex: '#!?\[\s*allow\s*\([^)]*\bunsafe_code\b'
+    paths:
+      exclude:
+        - sensor/ebpf/
+
+  - id: atala-rust-md5-outside-integrity
+    languages: [rust]
+    severity: WARNING
+    message: >-
+      MD5 is used only to compare files with dpkg's md5sums lists (integrity
+      checks). Use SHA-256 (sha2) for any digest Atala produces itself.
+    pattern-regex: '\bmd5::Md5\b|\bMd5::(new|digest)\b'
+    paths:
+      exclude:
+        - internal/src/integrity/
+        - internal/src/hashing.rs
+
+  # --------------------------------------------------------------------------
+  # Shell (automation and installer)
+  # --------------------------------------------------------------------------
+  - id: atala-bash-pipe-to-shell
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Downloaded content is piped into a shell. Download to a file, verify a
+      pinned SHA-256, then run it (see run-atomics.sh for the pattern).
+    pattern-regex: '\b(curl|wget)\b[^|\n]*\|\s*(sudo\s+)?(ba|da|z)?sh\b'
+    paths:
+      include:
+        - "*.sh"
+      exclude:
+        # Synthetic persistence fixtures write this text into a fake .bashrc.
+        - tests/
+
+  - id: atala-bash-rm-unguarded-var
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      rm -r on "$VAR/..." removes from / when VAR is empty or unset. Use
+      "${VAR:?}/..." so the command aborts instead.
+    pattern-regex: '\brm\s+-[A-Za-z]*[rR][A-Za-z]*\s+(--\s+)?"?\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/'
+    paths:
+      include:
+        - "*.sh"
+
+  - id: atala-bash-sudo-in-automation
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Automation scripts never need root (docs/04-security-model.md section 4.8).
+      Only deployments/install.sh may ask for sudo.
+    patterns:
+      - pattern-regex: '(^|[;&|(`]\s*|\s)sudo\s'
+      - pattern-not-regex: '#.*'
+    paths:
+      include:
+        - "automation/**/*.sh"
+
+  # --------------------------------------------------------------------------
+  # GitHub Actions
+  # --------------------------------------------------------------------------
+  - id: atala-gha-unpinned-action
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Third-party actions are pinned to a full commit SHA (with the version in
+      a comment), so a moved tag cannot change what runs in CI.
+    patterns:
+      - pattern-regex: 'uses:\s*[^\s@#]+@(?![0-9a-f]{40}\b)\S+'
+      - pattern-not-regex: 'uses:\s*\./'
+    paths:
+      include:
+        - .github/workflows/
+
+  - id: atala-gha-untrusted-expression
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Attacker-controlled event data is expanded into the workflow. Pass it
+      through an env: variable and quote it in the script instead.
+    pattern-regex: '\$\{\{\s*github\.(head_ref|event\.(issue|pull_request|comment|review|review_comment|discussion|head_commit|commits|pages)\b)'
+    paths:
+      include:
+        - .github/workflows/
+
+  - id: atala-gha-pull-request-target
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      pull_request_target runs with the base repository's secrets on code from
+      a fork. Use pull_request.
+    pattern-regex: '\bpull_request_target\b'
+    paths:
+      include:
+        - .github/workflows/

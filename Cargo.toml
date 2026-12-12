@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["cmd/atala", "internal", "internal/protocol", "sensor/common", "sensor/rust", "tests/loadgen"]
-exclude = ["sensor/ebpf"]
+exclude = ["sensor/ebpf", "fuzz"]
 
 [workspace.package]
 version = "0.1.0"

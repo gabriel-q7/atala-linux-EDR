@@ -447,6 +447,15 @@ pub(crate) fn parse_mtree(text: &str) -> Vec<(String, MtreeEntry)> {
     out
 }
 
+/// Fuzzing entry point for [`parse_mtree`] (ADR 0013): returns the number of
+/// entries so the crate-private types stay private. Built only with the
+/// `fuzzing` feature, which the `fuzz/` crate enables.
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub fn fuzz_parse_mtree(text: &str) -> usize {
+    parse_mtree(text).len()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

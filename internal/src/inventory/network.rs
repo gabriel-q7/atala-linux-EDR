@@ -83,6 +83,12 @@ fn qualify_duplicates(records: &mut [Socket]) {
 /// Decode an address as printed by the kernel: each 32-bit word is printed
 /// as a hexadecimal number in host byte order.
 pub fn decode_address(hex: &str) -> Option<IpAddr> {
+    // Hex digits only: the IPv6 branch slices by byte offset, which would
+    // panic inside a multi-byte character (found by the fuzz target
+    // `inventory`, ADR 0013).
+    if !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let word = |s: &str| u32::from_str_radix(s, 16).ok().map(u32::to_ne_bytes);
     match hex.len() {
         8 => Some(IpAddr::V4(Ipv4Addr::from(word(hex)?))),
@@ -277,6 +283,17 @@ mod tests {
             );
         }
         assert_eq!(decode_address("XYZ"), None);
+    }
+
+    #[test]
+    fn non_hex_addresses_are_rejected_without_panicking() {
+        // 32 bytes with a two-byte character across the first word boundary.
+        let odd = format!("{}\u{1b0}{}", "0".repeat(7), "0".repeat(23));
+        assert_eq!(odd.len(), 32);
+        assert_eq!(decode_address(&odd), None);
+        assert_eq!(decode_address("+0000000"), None);
+        let line = format!("   0: {odd}:0050 {odd}:0000 0A 0 0 0 0 0 1");
+        assert!(parse_table(&line, "tcp6").is_empty());
     }
 
     #[test]

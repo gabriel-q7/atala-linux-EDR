@@ -166,7 +166,8 @@ Detection quality:
    sensor and the collector together on a real desktop.
 2. Storm and probe on kernels 5.15, 6.1 and 6.6 and on other distributions
    (kernel and distribution matrices).
-3. A coverage-guided fuzzer for the frame decoder.
+3. A coverage-guided fuzzer for the frame decoder. Set up on 2026-12-12
+   ([ADR 0013](0013-appsec-baseline.md)); long runs are still open.
 4. False-positive rates over days of normal use, and the curated Atomic Red
    Team atomics in a VM (ADR 0007).
 5. Privilege review of the systemd units (Phase 7): done in docs/04

@@ -291,6 +291,8 @@ Decided in [ADR 0003](adr/0003-local-ipc.md):
 - Per-connection rate and queue limits; slow consumers are disconnected rather
   than allowed to exhaust memory.
 - Versioned message schema; unknown versions are rejected.
+- The frame decoder and message parsing are fuzzed with libFuzzer (target
+  `frame`, [ADR 0013](adr/0013-appsec-baseline.md)) [Implemented].
 
 ## 4.7 Handling untrusted data
 
@@ -329,6 +331,35 @@ Decided in [ADR 0003](adr/0003-local-ipc.md):
 - No script installs packages, changes sysctls, loads modules or BPF programs.
 - `--container` options are opt-in because they may pull images; containers
   run with `--network none`, `--read-only`, `--cap-drop ALL`,
-  `no-new-privileges`.
+  `no-new-privileges`. The one exception is osv-scanner (`sca.sh
+  --container`), which needs network to query osv.dev and sends package names
+  and versions only.
 - Discovery output excludes hostname, user name, home paths, environment
   variables, serial numbers and network addresses (tested).
+
+## 4.9 Application security program [Implemented]
+
+Decided in [ADR 0013](adr/0013-appsec-baseline.md). The same scripts run
+locally (`make security`, tools SKIPPED when missing) and in GitHub Actions
+(`--strict`, a skipped tool fails).
+
+| Practice | Tool | Gate | Where |
+|---|---|---|---|
+| Secret scanning | gitleaks, working tree and full git history | any finding | `make security-secrets`, workflow `appsec` |
+| SAST | semgrep with the repository rules (`automation/security/semgrep/`); Clippy restriction lints as a report | semgrep `ERROR` | `make security-sast`, workflow `appsec` |
+| SCA | cargo-deny per `deny.toml` (cargo-audit or osv-scanner as fallbacks), all three lock files | vulnerable, unmaintained, unsound or yanked crate; licence or source outside policy | `make security-sca`, workflow `appsec` (also weekly) |
+| Dynamic testing | cargo-fuzz on eight parser targets; hostile-IPC tests; systemd unit checks | crash or sanitizer error; test failure | `make security-fuzz`, `make security-dynamic`, workflow `fuzz` |
+| Dependency updates | Dependabot (cargo, GitHub Actions) | must pass the above | weekly |
+
+Rules:
+
+- A leaked secret is rotated first, then removed from history; an allowlist
+  entry in `.gitleaks.toml` is only for a reviewed false positive.
+- Every advisory is triaged in [docs/security/advisories.md](security/advisories.md),
+  including "not affected". `deny.toml` is the only ignore list.
+- A fuzz crash becomes a regression unit test in the parser's own module
+  before it is fixed (example: `non_hex_addresses_are_rejected_without_panicking`
+  in `internal/src/inventory/network.rs`).
+- Workflows use a read-only token, no persisted credentials and actions
+  pinned by commit SHA; semgrep enforces the pinning and rejects
+  `pull_request_target` and untrusted `${{ github.event.* }}` expansion.

@@ -80,6 +80,8 @@ REQUIRED=(
   deployments/README.md automation/README.md tests/README.md
   docs/compatibility/README.md docs/compatibility/kernel-matrix.md docs/compatibility/distribution-matrix.md
   results/README.md reports/README.md
+  docs/adr/0013-appsec-baseline.md docs/security/advisories.md deny.toml .gitleaks.toml
+  automation/security/semgrep/atala.yml fuzz/Cargo.toml
   reports/templates/test-report.md reports/templates/security-report.md reports/templates/benchmark-report.md
 )
 before="${failures}"

@@ -1,0 +1,7 @@
+#mtree
+/set type=file uid=0 gid=0 mode=644
+./.BUILDINFO time=1700000000.0 size=5000 sha256digest=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+./usr/bin/ssh time=1700000000.0 mode=755 size=900000 sha256digest=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+./usr/lib/libx.so type=link link=libx.so.1
+./usr/share/doc/with\040space type=dir
+/unset uid

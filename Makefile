@@ -145,6 +145,53 @@ report: ## Render report.md for one evidence dir: make report EVIDENCE=<dir>
 summary: ## Aggregate all evidence into reports/generated/summary.md
 	@$(AUTO)/reporting/aggregate-results.sh --output reports/generated/summary.md
 
+##@ AppSec (ADR 0013)
+# Optional: APPSEC_FLAGS=--container to use pinned scanner images when a tool
+# is not installed (may pull images); FUZZ_TIME=<s> per fuzz target.
+APPSEC_FLAGS ?=
+FUZZ_TIME ?= 60
+SEC := $(AUTO)/security
+
+.PHONY: security security-strict security-secrets security-sast security-sca security-fuzz security-fuzz-smoke security-dynamic
+security-secrets: ## Secret scan of the tree and git history (gitleaks)
+	@$(SEC)/scan-secrets.sh --history $(APPSEC_FLAGS)
+
+security-sast: ## SAST: semgrep repository rules (gate) and a Clippy security report
+	@$(SEC)/sast.sh $(APPSEC_FLAGS)
+
+security-sca: ## SCA: advisories, licences, sources of all lock files (cargo-deny)
+	@$(SEC)/sca.sh $(APPSEC_FLAGS)
+
+security-fuzz: ## Fuzz every parser target for FUZZ_TIME seconds (nightly + cargo-fuzz)
+	@$(SEC)/fuzz.sh --time "$(FUZZ_TIME)"
+
+security-fuzz-smoke: ## Replay the fuzz corpus and seeds only (quick regression)
+	@$(SEC)/fuzz.sh --smoke
+
+security-dynamic: ## Dynamic checks: fuzz corpus replay, hostile IPC tests, systemd unit checks
+	@rc=0; \
+	$(SEC)/fuzz.sh --smoke || rc=1; \
+	$(AUTO)/testing/run-tests.sh --suite security || rc=1; \
+	exit $$rc
+
+security: ## All AppSec checks (secrets, SAST, SCA, dynamic); missing tools are SKIPPED
+	@rc=0; \
+	$(SEC)/scan-secrets.sh --history $(APPSEC_FLAGS) || rc=1; \
+	$(SEC)/sast.sh $(APPSEC_FLAGS) || rc=1; \
+	$(SEC)/sca.sh $(APPSEC_FLAGS) || rc=1; \
+	$(SEC)/fuzz.sh --smoke || rc=1; \
+	$(AUTO)/testing/run-tests.sh --suite security || rc=1; \
+	exit $$rc
+
+security-strict: ## Like security, but a skipped tool fails (CI)
+	@rc=0; \
+	$(SEC)/scan-secrets.sh --history --strict $(APPSEC_FLAGS) || rc=1; \
+	$(SEC)/sast.sh --strict $(APPSEC_FLAGS) || rc=1; \
+	$(SEC)/sca.sh --strict $(APPSEC_FLAGS) || rc=1; \
+	$(SEC)/fuzz.sh --smoke --strict || rc=1; \
+	$(AUTO)/testing/run-tests.sh --suite security || rc=1; \
+	exit $$rc
+
 ##@ Installation (Phase 7)
 .PHONY: install-dry-run package-arch
 install-dry-run: ## Show what deployments/install.sh would install (changes nothing)

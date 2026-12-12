@@ -22,7 +22,8 @@ configuration or loads eBPF programs.**
 | Script | Purpose | Changes state? |
 |---|---|---|
 | `common/lib.sh` | Shared helpers (sourced): logging, exit codes, dry-run `run`, JSON helpers, pseudonymous host id, evidence directories | — |
-| `common/devtools.sh` | Shared resolution of ShellCheck/shfmt (native or opt-in container) | — |
+| `common/devtools.sh` | Shared resolution of ShellCheck, shfmt, gitleaks, semgrep and osv-scanner (native or opt-in pinned container) | — |
+| `common/appsec.sh` | Shared pass/fail/skip bookkeeping and `summary.json` for the AppSec scripts (sourced) | — |
 | `host/discover-host.sh` | Full host discovery → `host-discovery.json` + `.md` | writes `results/host/` |
 | `host/check-ebpf.sh` | Kernel config, BTF, headers, sysctls, LSM, lockdown, bpffs/tracefs, capability indicators | no |
 | `host/check-virtualization.sh` | CPU extensions, `/dev/kvm`, KVM module/nesting, QEMU/libvirt | no |
@@ -40,6 +41,10 @@ configuration or loads eBPF programs.**
 | `testing/test-sensor-vm.sh` | Boots a kernel in KVM with a minimal initramfs and tests `atala-sensor` as root inside the guest (probe, run, storm or e2e mode: storm measures idle CPU/RSS and exec-flood event accounting; e2e runs collector, sensor and detection together); no network, no disk; `--dry-run` | writes `results/vm/sensor-test-*` |
 | `testing/run-atomics.sh` | Curated Atomic Red Team atomics (ADR 0007): downloads the pinned ART files as data, verifies SHA-256, renders each allowlisted atomic via `testing/art_render.py` (refuses excluded, non-Linux, non-sh/bash, non-loopback or destructive commands), then boots one KVM guest per atomic (Docker-built rootfs as initramfs, host kernel, RAM only, `-nic none`) and compares alerts with `expect_phase4`; `--render-only`, `--dry-run` | writes `results/atomic/` |
 | `testing/build-art-rootfs.sh` | Builds `testing/art-guest/Dockerfile` (Debian 13, pinned digest) and repacks it as root in a `--network none` container into `rootfs.cpio.gz`; checks the guest glibc against the binaries; Docker is a build tool only, no atomic runs in a container | writes `results/atomic/rootfs/` |
+| `security/scan-secrets.sh` | gitleaks on the working tree and, with `--history`, every commit; redacted JSON reports (ADR 0013) | writes `results/security/` |
+| `security/sast.sh` | semgrep with `security/semgrep/` rules (ERROR gates, WARNING listed) and a report-only Clippy pass with security lints | writes `results/security/` |
+| `security/sca.sh` | cargo-deny on the workspace, eBPF and fuzz lock files per `deny.toml`; cargo-audit or (`--container`) osv-scanner as advisory-only fallbacks | writes `results/security/` |
+| `security/fuzz.sh` | cargo-fuzz targets in `fuzz/`, timed (`--time`) or corpus replay (`--smoke`); crash inputs copied to the evidence | writes `fuzz/corpus`, `fuzz/artifacts`, `results/security/` |
 | `evidence/collect-system-info.sh` | Run metadata JSON | optional file |
 | `evidence/generate-manifest.sh` | Create/verify `manifest.sha256` | writes manifest |
 | `evidence/collect-diagnostics.sh` | eBPF indicators, filtered kernel log, Atala service logs | writes `results/diagnostics/` |
@@ -59,7 +64,7 @@ Most scripts are wrapped by `make` targets; run `make help`.
 | `ATALA_VM_DIR` | VM overlay root (default `results/vm/`) |
 | `ATALA_DRY_RUN=1` | `run` prints commands instead of executing them |
 | `ATALA_QUIET=1` | Suppress INFO/OK logs |
-| `ATALA_USE_CONTAINER=1` | Same as `--container` for lint/format |
+| `ATALA_USE_CONTAINER=1` | Same as `--container` for lint/format and the AppSec scripts |
 
 ## Conventions
 

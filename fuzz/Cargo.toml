@@ -1,0 +1,83 @@
+# Coverage-guided fuzz targets for the parsers that read untrusted input
+# (ADR 0013). Outside the workspace like sensor/ebpf: it needs nightly and
+# cargo-fuzz. Run with `make security-fuzz` (automation/security/fuzz.sh).
+
+[package]
+name = "atala-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+# libFuzzer runtime and the fuzz_target! macro; the standard harness for
+# cargo-fuzz. Never linked into a shipped binary.
+libfuzzer-sys = "0.4.13"
+atala-protocol = { path = "../internal/protocol" }
+atala-core = { path = "../internal", features = ["fuzzing"] }
+
+# Keep the crate out of the parent workspace.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "frame"
+path = "fuzz_targets/frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "raw_record"
+path = "fuzz_targets/raw_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tracefs_format"
+path = "fuzz_targets/tracefs_format.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "config"
+path = "fuzz_targets/config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "rules"
+path = "fuzz_targets/rules.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mtree"
+path = "fuzz_targets/mtree.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dbus"
+path = "fuzz_targets/dbus.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inventory"
+path = "fuzz_targets/inventory.rs"
+test = false
+doc = false
+bench = false

@@ -17,7 +17,7 @@ path = "src/main.rs"
 atala-core = { path = "../../internal" }
 # JSON output for `--json`.
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 
 [lints]
 workspace = true

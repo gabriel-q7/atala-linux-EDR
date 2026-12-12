@@ -75,7 +75,7 @@ not deep knowledge of the code.
 | Notifications | GNOME, KDE, dunst, mako; notification volume over a day | Phase 5 |
 | Privacy | Review of `atala diagnostics` output by a second person | Phase 5 |
 | Performance | 30-minute idle protocol on a real desktop, sensor and collector together | Phase 6 |
-| Security | Coverage-guided fuzzer for the IPC protocol | Phase 6 |
+| Security | Long coverage-guided fuzz runs (hours) on the IPC protocol and rule parsers; the fuzzer exists since [ADR 0013](adr/0013-appsec-baseline.md), with short runs only | Phase 6 |
 | Install | Package installed with pacman on clean systems; real root install and uninstall on a test machine | Phase 7 |
 | Install | Lingering and multi-user behaviour | Phase 7 |
 
@@ -261,7 +261,8 @@ Still open:
 - the 30-minute idle protocol on a real desktop, with sensor and collector
   together;
 - kernels 5.15, 6.1 and 6.6, and other distributions;
-- a coverage-guided fuzzer;
+- long coverage-guided fuzz runs (the fuzzer was set up later, in
+  [ADR 0013](adr/0013-appsec-baseline.md));
 - false-positive rates over days of use, and the curated atomics in a VM.
 
 ### Phase 7 — Stable personal deployment [Implemented]

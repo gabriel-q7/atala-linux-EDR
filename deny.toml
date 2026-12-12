@@ -1,0 +1,69 @@
+# cargo-deny policy for the workspace (ADR 0013). Run by
+# automation/security/sca.sh (`make security-sca`) and in
+# .github/workflows/appsec.yml.
+#
+# Every `ignore` entry must name the advisory, why Atala is not affected or
+# why no fix is possible yet, and link to its triage record in
+# docs/security/advisories.md. sca.sh passes the same ignores to cargo-audit
+# for sensor/ebpf/Cargo.lock, so this file is the only ignore list.
+
+[graph]
+# Atala builds for Linux only; skip dependencies of other platforms.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+all-features = true
+
+[advisories]
+version = 2
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# Vulnerabilities always fail. Unmaintained and unsound crates fail too: a
+# security tool should not depend on code nobody fixes.
+unmaintained = "all"
+unsound = "all"
+yanked = "deny"
+ignore = [
+  # Bundled SQLite < 3.54.0 (CVE-2026-119375). Only the optional
+  # `bundled-sqlite` feature compiles that copy; default and packaged builds
+  # link the system SQLite. The fix (rusqlite 0.41) needs Rust 1.89, above the
+  # MSRV. Remove when the MSRV is raised.
+  { id = "RUSTSEC-2026-0459", reason = "bundled-sqlite only; system SQLite by default; fix needs MSRV 1.89; docs/security/advisories.md" },
+]
+
+[licenses]
+version = 2
+# Compatible with Atala's Apache-2.0 licence.
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "MIT",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+]
+confidence-threshold = 0.9
+exceptions = [
+  # Bundles LLVM's libFuzzer (University of Illinois/NCSA, permissive). Used
+  # only by the fuzz harness in fuzz/, never linked into a shipped binary.
+  { crate = "libfuzzer-sys", allow = ["NCSA"] },
+]
+
+[licenses.private]
+# Workspace crates are `publish = false` and Apache-2.0 by inheritance.
+ignore = true
+
+[bans]
+# Duplicates are reported, not failed: aya and its tree pin their own versions.
+multiple-versions = "warn"
+# Every dependency has an explicit version requirement.
+wildcards = "deny"
+# Path dependencies between workspace crates are not wildcards.
+allow-wildcard-paths = true
+highlight = "all"
+
+[sources]
+# crates.io only; a git or other registry dependency needs a reviewed entry.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
