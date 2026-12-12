@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed — roadmap organised in milestones
+
+- `docs/10-development-roadmap.md` groups Phases 0–7 as Milestone 1
+  (personal EDR foundation) and collects their open items in one M1
+  validation backlog.
+- New sections: how a milestone goes from idea to [Proposed], [Planned]
+  (via an ADR), [Implemented] and validated; phase numbers stay global
+  (the next milestone starts at Phase 8); a template for candidates.
+- Three [Proposed] candidates: distribution and kernel compatibility,
+  terminal UI, and deception (honeypots and canaries), the last with its
+  conflict with the read-only policy stated as an open question for its ADR.
+- `CONTRIBUTING.md` explains how to contribute to the roadmap, and
+  `.github/ISSUE_TEMPLATE/milestone-proposal.md` adds a proposal template.
+
 ### Changed — simpler installation
 
 - `deployments/install.sh install` is one command, run as the user to

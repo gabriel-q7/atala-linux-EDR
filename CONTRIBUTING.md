@@ -64,6 +64,30 @@ are not installed, those checks are reported as SKIPPED; CI uses
   **[Unvalidated]**.
 - Architecture changes are recorded as ADRs in [docs/adr/](docs/adr/README.md).
 
+## Roadmap and milestones
+
+The roadmap ([docs/10-development-roadmap.md](docs/10-development-roadmap.md))
+is organised in milestones. Ways to help, from smallest to largest:
+
+1. **Validate M1.** The M1 validation backlog lists checks that need another
+   machine, desktop or kernel: run one, record the result in
+   [docs/compatibility/](docs/compatibility/README.md) or the relevant
+   report, and open a pull request. Report failures as they happened.
+2. **Work on an accepted milestone.** Pick an item from a milestone marked
+   **[Planned]**, say in its issue that you are taking it, and follow the
+   milestone's ADR.
+3. **Shape a candidate.** Candidate milestones (**[Proposed]**) have open
+   questions. Answers with evidence, prototypes or a draft ADR are welcome
+   in the candidate's issue.
+4. **Propose a milestone.** Open an issue with the *Milestone proposal*
+   template. State the goal, scope, non-goals and which ground rules it
+   touches. If it is accepted as a candidate, it is added to the roadmap;
+   an ADR then turns it into a numbered milestone.
+
+A proposal that breaks a ground rule (for example, one that writes files or
+opens network listeners) is not rejected for that alone, but its ADR must
+change the rule explicitly and say why.
+
 ## Commits
 
 Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`,
