@@ -41,15 +41,16 @@ with the eBPF object is missing.
 | Userspace tooling (linters, formatters) | Native tools, or opt-in pinned containers (`--container`) | — |
 | Supporting services (none yet) | Docker/Compose | — |
 | Anything that loads BPF programs or needs privileges | Disposable KVM VM with its own kernel | Privileged containers (`--privileged` shares the host kernel and is not a security boundary) |
-| Synthetic "suspicious" behaviour | Disposable VM, snapshot first | Host |
+| Synthetic "suspicious" behaviour | Disposable VM, snapshot first, or a RAM-only guest booted fresh for each scenario | Host |
+| Guest root filesystem for KVM tests | Docker build, exported and booted as an initramfs in KVM | Running the scenario in the container |
 
 Real malware, ransomware, exploits or destructive payloads are never used.
 Scenarios are benign imitations (e.g. a script that copies itself into
 `~/.config/autostart`), documented in `tests/fixtures/` [Planned], or
 Atomic Red Team atomics reviewed and listed by GUID in
 [tests/atomic/curated.toml](../tests/atomic/curated.toml) at a pinned commit
-([ADR 0007](../adr/0007-atomic-red-team-scenarios.md)); the runner is
-[Planned]. Results are reported for the listed atomics only, never as an
+([ADR 0007](../adr/0007-atomic-red-team-scenarios.md)), run by
+[run-atomics.sh](../automation/testing/run-atomics.sh) (§8.3). Results are reported for the listed atomics only, never as an
 overall ATT&CK coverage figure.
 
 ## 8.3 VM workflow [Implemented: tooling]
@@ -77,6 +78,31 @@ the result snapshotted.
 The script does not download images, install packages or change host
 virtualization settings. `/dev/kvm` access problems are reported with exit
 code 4 and no changes.
+
+### Atomic Red Team guest
+
+[run-atomics.sh](../automation/testing/run-atomics.sh) (`make test-atomics`)
+needs no disk image. [build-art-rootfs.sh](../automation/testing/build-art-rootfs.sh)
+builds [art-guest/Dockerfile](../automation/testing/art-guest/Dockerfile)
+(Debian 13 pinned by digest; network only during the build) and repacks it
+into an initramfs. Each atomic then gets its own KVM boot with the host
+kernel, systemd as init, the root filesystem in RAM, `-nic none` and the
+QEMU seccomp sandbox; the guest powers off after the run and nothing it
+changed survives. Docker is only the build tool: a container shares the
+host kernel, so the sensor would load eBPF on the host and root atomics in
+a privileged container would be close to root on the host.
+
+```bash
+make sensor                                    # sensor with embedded eBPF
+automation/testing/run-atomics.sh --render-only  # review rendered scripts first
+automation/testing/run-atomics.sh --role control # controls must raise nothing
+automation/testing/run-atomics.sh              # every allowlisted atomic
+```
+
+The guest runner refuses to start without `atala.art=1` on the kernel
+command line, the guest marker file, a KVM/QEMU platform and an `lo`-only
+network. Evidence (`output.log` per atomic, `results.json`, `summary.txt`,
+`manifest.sha256`) is written under `results/atomic/<UTC>-run/`.
 
 ## 8.4 Evidence conventions [Implemented]
 

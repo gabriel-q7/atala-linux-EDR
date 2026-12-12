@@ -6,6 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — Atomic Red Team atomics in a KVM guest (ADR 0007)
+
+- `automation/testing/run-atomics.sh` and `make test-atomics` run each
+  rendered atomic in its own KVM boot: the guest root filesystem, built
+  with Docker by `build-art-rootfs.sh` (`make art-rootfs`) from
+  `automation/testing/art-guest/Dockerfile` (Debian 13 pinned by digest),
+  is booted as an initramfs with the host kernel and systemd as init, in
+  RAM, with `-nic none` and the QEMU seccomp sandbox. No disk image is
+  needed and nothing an atomic changes survives its boot. Docker only
+  builds the filesystem; no atomic runs in a container.
+- `art-guest/guest-run.sh` refuses to run without `atala.art=1`, the guest
+  marker file, a KVM/QEMU platform and an `lo`-only network; it takes a
+  baseline (inventory snapshot, reconcile), runs collector and sensor, the
+  atomic under a time budget, then reconcile, snapshot and detect, and
+  returns evidence on the second serial port.
+- Per atomic `result.json`; per run `results.json`, `summary.txt` (with the
+  ART MIT credit) and `manifest.sha256`. Controls and blind spots fail on
+  any alert; triggers are `match` when every rule id named in
+  `expect_phase4` was raised, otherwise `check` for review.
+- `curated.toml`: optional `serve` field (pinned directory served on
+  `127.0.0.1:8000` in the guest), used by T1105.
+- First full run (2026-12-12): 19 atomics, no guest error, no alert on
+  controls or blind spots, 8 of 10 triggers matched their prediction and
+  the other 2 agree with a conditional one. It found a false positive:
+  `process.exec-from-memory` (and, with a new unit file, the high-severity
+  `correlation.temp-exec-then-persistence`) fires on systemd >= 255 starting
+  services through `/proc/self/fd/N`. Recorded in ADR 0007; not fixed yet.
+
 ### Added — Atomic Red Team rendering (ADR 0007)
 
 - `automation/testing/run-atomics.sh --render-only` and

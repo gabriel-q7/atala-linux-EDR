@@ -1,13 +1,13 @@
 # Curated Atomic Red Team (ART) atomics for Atala VM tests.
 #
 # Decision and rules: adr/0007-atomic-red-team-scenarios.md
-# STATUS: reviewed list. automation/testing/run-atomics.sh --render-only fetches,
-# verifies and renders these atomics; the guest runner does not exist yet and
-# nothing has been run.
+# STATUS: reviewed list, run in the KVM guest by automation/testing/run-atomics.sh
+# (make test-atomics). First full run 2026-12-12; results and findings are
+# recorded in ADR 0007, "Validation still required".
 #
 # Only atomics listed under [[atomic]] may be executed, only in a disposable
-# KVM guest, only at the pinned commit below. Revert the VM snapshot after
-# each run; ART cleanup commands are not relied on.
+# KVM guest (a fresh RAM-only boot per atomic), only at the pinned commit
+# below. ART cleanup commands are not relied on.
 #
 # Fields
 #   guid            ART auto_generated_guid (stable identifier)
@@ -27,6 +27,8 @@
 #                   or events above (prediction recorded before running;
 #                   not yet run)
 #   expect_later    signal expected once later phases land
+#   serve           optional: a pinned directory the guest serves read-only on
+#                   http://127.0.0.1:8000/ while the atomic runs (loopback only)
 #   role            "trigger"   should eventually raise an alert
 #                   "blind-spot" documents a known gap; a miss is expected
 #                   "control"   must never alert
@@ -236,6 +238,7 @@ root = false
 sensor_sources = ["process_exec", "network"]
 # Served inside the guest from the pinned atomics/T1105/src/atomic.sh.
 overrides = { remote_url = "http://127.0.0.1:8000/atomic.sh" }
+serve = "atomics/T1105/src"
 expect_phase2 = "exec of curl, TCP connect from curl to 127.0.0.1:8000, exec of chmod and bash"
 expect_phase4 = "nothing (loopback download; the script runs through bash and its path is an argument)"
 expect_later = "Phase 4: download -> execute correlation (needs file events to link the file)"

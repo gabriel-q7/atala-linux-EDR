@@ -37,8 +37,9 @@ except ImportError:  # pragma: no cover - environment dependent
 EXIT_OK, EXIT_FAILURE, EXIT_USAGE = 0, 1, 2
 ROLES = ("trigger", "blind-spot", "control", "load")
 EXECUTORS = {"sh": "/bin/sh", "bash": "/bin/bash"}
-# Where the guest mounts the pinned ART tree (read-only payload disk).
-DEFAULT_GUEST_ATOMICS = "/mnt/art/atomics"
+# Where the pinned ART tree is in the guest (initramfs payload appended by
+# run-atomics.sh; see automation/testing/art-guest/guest-run.sh).
+DEFAULT_GUEST_ATOMICS = "/opt/atala-art/atomics"
 
 # Static lint: (reason, regex). A hit refuses the atomic. This is a second net
 # behind the human review recorded in curated.toml, not a sandbox.
@@ -172,6 +173,11 @@ def render_one(cur, cache, entry, guest_atomics):
         raise Refused(f"{guid}: curated root={entry.get('root')} but ART elevation_required={elevated}")
     if entry.get("role") not in ROLES:
         raise Refused(f"{guid}: role must be one of {ROLES}")
+    serve = entry.get("serve", "")
+    if serve:
+        pinned_dirs = {os.path.dirname(rel) for rel in cur["source"]["sha256"]}
+        if serve not in pinned_dirs:
+            raise Refused(f"{guid}: serve={serve!r} is not a directory of pinned files")
 
     declared = test.get("input_arguments") or {}
     overrides = entry.get("overrides") or {}
@@ -223,6 +229,8 @@ def render_one(cur, cache, entry, guest_atomics):
         "root": elevated,
         "shell": shell,
         "sensor_sources": entry.get("sensor_sources", []),
+        "serve": serve,
+        "expect_phase4": entry.get("expect_phase4", ""),
         "attack": attack,
         "prereq": prereq,
     }
@@ -242,9 +250,10 @@ def render(cur, cache, out, guids, roles, guest_atomics):
             raise Refused(f"{guid}: excluded in curated.toml ({excluded[guid]})")
         if guid not in allowed:
             raise Refused(f"{guid}: not allowlisted in curated.toml")
+    # --guid and --role add up (union); neither selects every atomic.
     selected = [
         a for a in cur.get("atomic", [])
-        if (not guids or a["guid"] in guids) and (not roles or a.get("role") in roles)
+        if (not guids and not roles) or a["guid"] in guids or a.get("role") in roles
     ]
     if not selected:
         raise Refused("no atomic matches the selection")
@@ -269,8 +278,13 @@ def render(cur, cache, out, guids, roles, guest_atomics):
             f"ART_ROLE={r['role']}\n",
             f"ART_ROOT={'1' if r['root'] else '0'}\n",
             f"ART_SOURCES={','.join(r['sensor_sources'])}\n",
+            f"ART_SERVE={r['serve']}\n",
+            # Seconds the atomic may run. The loopback port scan ("load")
+            # reaches about 90 ports/s in the guest: 65,535 ports need ~12 min.
+            f"ART_BUDGET={900 if r['role'] == 'load' else 20}\n",
         ]))
-        index.append({k: r[k] for k in ("guid", "technique", "test", "name", "role", "root", "shell", "sensor_sources")}
+        index.append({k: r[k] for k in ("guid", "technique", "test", "name", "role", "root", "shell",
+                                         "sensor_sources", "serve", "expect_phase4")}
                      | {"sha256": files})
     write_text(os.path.join(out, "index.json"), json.dumps({
         "repository": cur["source"]["repository"],

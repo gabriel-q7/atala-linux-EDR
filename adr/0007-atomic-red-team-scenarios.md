@@ -70,15 +70,24 @@ scenarios under these rules:
 - **No network at run time.** Atomics that download use input overrides
   pointing to a loopback HTTP server inside the guest that serves the pinned
   ART payload file. Network-scanning atomics are overridden to `127.0.0.1`.
-  Prerequisites that need packages are installed in a separate preparation
-  step, then the VM is snapshotted (as in
-  [08-testing-strategy.md](../docs/08-testing-strategy.md) §8.3).
-- **Disposable VM only**, snapshot before, **revert after** each run.
-  ART cleanup commands are not relied on.
-- **Runner**: a Bash runner (to be written) that reads the pinned YAML,
-  substitutes input arguments and runs the executor command. The PowerShell
-  runner is not used, to avoid PowerShell in the guest and keep automation
-  in Bash.
+  Packages the atomics need are installed when the guest root filesystem
+  is built (see below), never while an atomic runs.
+- **Disposable VM only**, a fresh guest for each atomic. ART cleanup
+  commands are not relied on. *Amended 2026-12-12:* instead of a qcow2
+  image with snapshot and revert, the guest root filesystem is built with
+  Docker from a pinned Debian 13 image, repacked into an initramfs and
+  booted in KVM with the host kernel, systemd as init, the root in RAM and
+  no network device. Every boot starts from the same archive and nothing
+  survives poweroff, so there is no revert step to forget, and no cloud
+  image to download and verify by hand. Docker is a build tool only: no
+  atomic runs in a container, because a container shares the host kernel
+  (the sensor would load eBPF on the host, and root atomics in a privileged
+  container are close to root on the host).
+- **Runner**: Bash scripts plus a small isolated Python step
+  (`python3 -I`, PyYAML) that reads the pinned YAML on the host,
+  substitutes input arguments and renders a plain script per atomic for
+  review; the guest runs only that rendered script. The PowerShell runner
+  is not used, to avoid PowerShell in the guest.
 - **Expected outcome per atomic and per phase**, recorded before running:
   which Atala signal should appear (inventory change, event, later a rule
   id) or that it is a known blind spot. Results use the existing evidence
@@ -89,8 +98,8 @@ scenarios under these rules:
   not alert**.
 
 ART content is not vendored into this repository; the runner fetches the
-pinned files during VM preparation and verifies them against recorded
-SHA-256 digests.
+pinned files on the host as data and verifies them against recorded
+SHA-256 digests before rendering.
 
 ## Consequences
 
@@ -113,7 +122,8 @@ SHA-256 digests.
   and by GUIDs.
 - A reviewed atomic may still misbehave in the VM (for example
   `/etc/ld.so.preload` with a broken library makes every program in the
-  guest fail). Mitigated by snapshot revert and VM-only execution.
+  guest fail). Mitigated by a fresh RAM-only guest per atomic and VM-only
+  execution.
 - Rules could be tuned to ART's literal commands and file names instead of
   behaviour. Each rule must also pass a self-written fixture that does not
   reuse ART's names or paths.
@@ -122,16 +132,30 @@ SHA-256 digests.
 
 ## Validation still required
 
-1. Write the Bash runner and a `make` target; run the Phase 2 rows of
-   `curated.toml` in the KVM guest and record evidence.
-   Done so far: `automation/testing/run-atomics.sh --render-only`
-   (`make test-atomics-render`) fetches the pinned files, verifies their
-   SHA-256 and renders each allowlisted atomic into a reviewable script with
-   `art_render.py` (a small isolated Python step parses the YAML instead of
-   `yq`). Running them in the guest is still to do.
-2. Confirm the guest image has the tools each listed atomic needs
-   (`useradd`, `crontab`, `setcap`, `gcc` for T1574.006).
-3. Re-evaluate the "expected" column when Phase 3 (persistence and
-   integrity) and Phase 4 (rules) land; promote this ADR to Accepted after
-   the first full evidence-backed run. Both have landed; the predictions
-   are in `expect_phase3` and `expect_phase4` and have not been run.
+1. ~~Write the runner and a `make` target; run the listed atomics in the
+   KVM guest and record evidence.~~ Done 2026-12-12:
+   `make test-atomics` (`automation/testing/run-atomics.sh`). First full
+   run: all 19 atomics, one KVM boot each, evidence in
+   `results/atomic/20261212T151750Z-run/` (not in Git; manifest verified).
+   No guest error, no alert on the two controls or the seven blind spots.
+   Triggers: 8 of 10 raised every rule id their `expect_phase4` names
+   (T1136.001, T1543.002, T1053.003 #3, T1546.004, T1574.006, and three
+   with no rule expected, which raised none). Two are `check` and agree with their conditional prediction:
+   T1053.003 #1 (`persistence.cron` only when reconcile runs as root; it
+   ran as the user) and T1098.004 (an unchanged rewrite of
+   `authorized_keys` raises nothing). The T1046 port scan made 65,535
+   loopback connects; all were stored, with no drop at any stage.
+2. ~~Confirm the guest has the tools each atomic needs.~~ Done: the
+   Docker-built guest installs them; the run exercised every one.
+3. Findings from that run, not yet acted on:
+   - **False positive:** on systemd >= 255 the service manager starts
+     units through `systemd-executor` by exec of a pinned descriptor, seen
+     as an exec of `/proc/self/fd/N`. `process.exec-from-memory` fires on
+     it, and with the new unit file `correlation.temp-exec-then-persistence`
+     (high) fires as well (T1543.002 row). Any `systemctl daemon-reload` or
+     service start on such a host can raise both.
+   - `expect_phase3`/`expect_phase4` assume a reconcile as root in places;
+     the guest reconciles as the user (the per-user deployment of ADR
+     0012). Either record per-identity predictions or add a root reconcile.
+4. Promote this ADR to Accepted: the first full evidence-backed run exists;
+   left to the maintainer after reviewing the findings above.

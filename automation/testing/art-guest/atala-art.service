@@ -1,0 +1,18 @@
+# Runs the per-atomic payload appended to the initramfs, then powers off.
+# The payload's guest-run.sh checks the guest guards itself.
+[Unit]
+Description=Atala ART guest runner
+ConditionKernelCommandLine=atala.art=1
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'if [ -x /opt/atala-art/guest-run.sh ]; then exec /opt/atala-art/guest-run.sh; else echo "ATALA-ART-END rc=127 no-payload" > /dev/ttyS1; fi'
+TimeoutStartSec=1200
+StandardOutput=journal+console
+StandardError=journal+console
+# Power off when the runner ends, whatever its result. The guest is
+# disposable (RAM only), so an immediate poweroff loses nothing.
+ExecStopPost=/usr/bin/systemctl --no-block poweroff --force --force
+
+[Install]
+WantedBy=multi-user.target
