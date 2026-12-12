@@ -148,12 +148,14 @@ SHA-256 digests before rendering.
 2. ~~Confirm the guest has the tools each atomic needs.~~ Done: the
    Docker-built guest installs them; the run exercised every one.
 3. Findings from that run, not yet acted on:
-   - **False positive:** on systemd >= 255 the service manager starts
+   - ~~**False positive:** on systemd >= 255 the service manager starts
      units through `systemd-executor` by exec of a pinned descriptor, seen
      as an exec of `/proc/self/fd/N`. `process.exec-from-memory` fires on
      it, and with the new unit file `correlation.temp-exec-then-persistence`
-     (high) fires as well (T1543.002 row). Any `systemctl daemon-reload` or
-     service start on such a host can raise both.
+     (high) fires as well (T1543.002 row).~~ Fixed 2026-12-12 with a
+     `[[match.except]]` group (PID 1 parent, uid 0, unresolved
+     `/proc/self/fd/N` or `/dev/fd/N`); T1543.002 rerun in the guest raises
+     only the two predicted rules (`results/atomic/20261212T155300Z-run/`).
    - `expect_phase3`/`expect_phase4` assume a reconcile as root in places;
      the guest reconciles as the user (the per-user deployment of ADR
      0012). Either record per-identity predictions or add a root reconcile.

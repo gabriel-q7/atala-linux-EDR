@@ -202,6 +202,19 @@ pub struct MatchSpec {
     /// No condition may hold.
     #[serde(default)]
     pub none: Vec<ConditionSpec>,
+    /// Narrow exceptions: a fact is excluded when every condition of one
+    /// group holds (unlike `none`, which excludes on any single condition).
+    #[serde(default)]
+    pub except: Vec<ExceptSpec>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExceptSpec {
+    /// Why this case is excluded (shown by `atala rules show`).
+    pub reason: String,
+    /// Every condition must hold for the exception to apply.
+    pub all: Vec<ConditionSpec>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -307,6 +320,20 @@ pub struct Matcher {
     pub all: Vec<Condition>,
     pub any: Vec<Condition>,
     pub none: Vec<Condition>,
+    pub except: Vec<Exception>,
+}
+
+/// A conjunction of conditions that excludes a fact from a rule.
+#[derive(Debug, Clone)]
+pub struct Exception {
+    pub reason: String,
+    pub all: Vec<Condition>,
+}
+
+impl Exception {
+    pub fn applies(&self, fact: &super::Fact) -> bool {
+        self.all.iter().all(|c| c.holds(fact.get(&c.field)))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -536,11 +563,29 @@ pub fn compile(origin: &str, toml_text: &str, home: Option<&str>) -> Result<Rule
                     if f.score.package_activity != 0 && m.source != FactSource::Change {
                         e.push("score.package_activity applies to source = \"change\" only".into());
                     }
+                    if m.except.len() > MAX_LIST {
+                        e.push(format!("at most {MAX_LIST} 'except' groups"));
+                    }
+                    let mut except = Vec::new();
+                    for (i, x) in m.except.iter().enumerate() {
+                        text(&mut e, &format!("except[{i}].reason"), &x.reason, MAX_TEXT);
+                        if x.all.len() < 2 {
+                            // One condition is what `none` is for.
+                            e.push(format!(
+                                "except[{i}] needs at least two conditions (use 'none' for one)"
+                            ));
+                        }
+                        except.push(Exception {
+                            reason: x.reason.clone(),
+                            all: compile_conditions(&x.all, m.source, home, &mut e),
+                        });
+                    }
                     matcher = Some(Matcher {
                         source: m.source,
                         all: compile_conditions(&m.all, m.source, home, &mut e),
                         any: compile_conditions(&m.any, m.source, home, &mut e),
                         none: compile_conditions(&m.none, m.source, home, &mut e),
+                        except,
                     });
                 }
             }
@@ -706,6 +751,85 @@ fields = { source = "event", kind = "process_exec", path = "/tmp/x" }
             "false_positives = []",
         );
         assert!(compile("t", &bad, Some("/h")).is_err());
+    }
+
+    const EXCEPT: &str = r#"
+[[match.except]]
+reason = "service manager"
+all = [ { field = "ppid", in = ["1"] }, { field = "uid", in = ["0"] } ]
+"#;
+
+    fn exec_fact(pairs: &[(&str, &str)]) -> super::super::Fact {
+        super::super::Fact {
+            source: FactSource::Event,
+            time: 0,
+            subject: "/tmp/x".into(),
+            reference: "event #1".into(),
+            summary: String::new(),
+            fields: pairs
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn except_excludes_only_when_every_condition_holds() {
+        // [[match.except]] must follow [match]'s keys but precede [score].
+        let text = GOOD.replace("[score]", &format!("{EXCEPT}[score]"));
+        let r = compile("t.toml", &text, Some("/home/u")).unwrap();
+        let m = r.matcher.as_ref().unwrap();
+        assert_eq!(m.except.len(), 1);
+        assert_eq!(m.except[0].reason, "service manager");
+        let base = [("kind", "process_exec"), ("path", "/tmp/x")];
+        let with = |extra: &[(&'static str, &'static str)]| exec_fact(&[&base[..], extra].concat());
+        assert!(!super::super::matches(
+            &r,
+            &with(&[("ppid", "1"), ("uid", "0")])
+        ));
+        assert!(super::super::matches(
+            &r,
+            &with(&[("ppid", "1"), ("uid", "1000")])
+        ));
+        assert!(super::super::matches(
+            &r,
+            &with(&[("ppid", "7"), ("uid", "0")])
+        ));
+        // A missing field fails its condition, so the exception does not apply.
+        assert!(super::super::matches(&r, &with(&[("ppid", "1")])));
+    }
+
+    #[test]
+    fn except_groups_are_validated() {
+        let one = GOOD.replace(
+            "[score]",
+            "[[match.except]]\nreason = \"x\"\nall = [ { field = \"uid\", in = [\"0\"] } ]\n[score]",
+        );
+        let err = compile("t", &one, Some("/h")).unwrap_err();
+        assert!(err.contains("at least two conditions"), "{err}");
+
+        let unknown = GOOD.replace(
+            "[score]",
+            &format!("{}[score]", EXCEPT.replace("\"uid\"", "\"argv\"")),
+        );
+        let err = compile("t", &unknown, Some("/h")).unwrap_err();
+        assert!(err.contains("unknown field 'argv'"), "{err}");
+
+        let no_reason = GOOD.replace(
+            "[score]",
+            &format!(
+                "{}[score]",
+                EXCEPT.replace("reason = \"service manager\"\n", "")
+            ),
+        );
+        assert!(compile("t", &no_reason, Some("/h")).is_err());
+
+        let empty_reason = GOOD.replace(
+            "[score]",
+            &format!("{}[score]", EXCEPT.replace("service manager", " ")),
+        );
+        let err = compile("t", &empty_reason, Some("/h")).unwrap_err();
+        assert!(err.contains("except[0].reason"), "{err}");
     }
 
     #[test]

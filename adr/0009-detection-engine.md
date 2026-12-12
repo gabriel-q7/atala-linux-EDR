@@ -28,7 +28,10 @@ Atala has no daemon (ADR 0005), and stays read-only.
 Rule language:
 
 1. **Declarative TOML**: field conditions (`in`, `glob`, `present`)
-   combined with `all`, `any` and `none`.
+   combined with `all`, `any` and `none`. *Amended 2026-12-12:* plus
+   `[[match.except]]` groups, which exclude a fact only when all of their
+   conditions hold, with a recorded reason (first use: the systemd >= 255
+   service start in `process.exec-from-memory`, ADR 0007).
 2. An expression language (CEL, Rego, a custom DSL).
 3. Sigma rules translated to an internal form.
 4. Rules written in Rust.

@@ -351,6 +351,7 @@ pub fn matches(r: &Rule, fact: &Fact) -> bool {
         && m.all.iter().all(|c| c.holds(fact.get(&c.field)))
         && (m.any.is_empty() || m.any.iter().any(|c| c.holds(fact.get(&c.field))))
         && !m.none.iter().any(|c| c.holds(fact.get(&c.field)))
+        && !m.except.iter().any(|x| x.applies(fact))
 }
 
 fn signal_key(s: &Signal) -> (String, String) {

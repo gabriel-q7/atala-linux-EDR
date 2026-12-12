@@ -101,7 +101,11 @@ records, the rule's rationale and its documented benign causes.
   matched as received, normalized (`/tmp/../x` → `/x`) and marked
   `path_unresolved`; a relative path then misses path rules.
   `process.exec-from-memory` reports memfd and unresolved descriptor
-  execution. A process that exits between exec and resolution, or a
+  execution, except a root child of PID 1 executing `/proc/self/fd/N` or
+  `/dev/fd/N`: that is how systemd >= 255 starts every service
+  (`systemd-executor`). A root process that reparents to PID 1 before
+  executing a memfd is therefore not reported by that rule (see the first
+  item: root is out of scope). A process that exits between exec and resolution, or a
   directory renamed in between, can give a wrong or missing path.
 - Events of a process forked during the session without its own exec use
   the parent's program (`path_inherited`). A process whose parent was read

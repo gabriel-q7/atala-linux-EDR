@@ -403,6 +403,17 @@ pub fn alert_show_cmd(
     Outcome::ok(t)
 }
 
+fn op_text(op: &Op) -> String {
+    match op {
+        Op::In(v) => format!("in [{}]", v.join(", ")),
+        Op::Glob(g) => format!(
+            "glob [{}]",
+            g.iter().map(|g| g.as_str()).collect::<Vec<_>>().join(", ")
+        ),
+        Op::Present(p) => format!("present = {p}"),
+    }
+}
+
 fn rule_conditions(r: &Rule) -> String {
     let mut t = String::new();
     if let Some(m) = &r.matcher {
@@ -413,16 +424,15 @@ fn rule_conditions(r: &Rule) -> String {
             }
             t.push_str(&format!("  {label}:\n"));
             for c in list {
-                let op = match &c.op {
-                    Op::In(v) => format!("in [{}]", v.join(", ")),
-                    Op::Glob(g) => format!(
-                        "glob [{}]",
-                        g.iter().map(|g| g.as_str()).collect::<Vec<_>>().join(", ")
-                    ),
-                    Op::Present(p) => format!("present = {p}"),
-                };
-                t.push_str(&wrap(&format!("{} {op}", c.field), "    "));
+                t.push_str(&wrap(&format!("{} {}", c.field, op_text(&c.op)), "    "));
             }
+        }
+        for x in &m.except {
+            t.push_str("  except when all of:\n");
+            for c in &x.all {
+                t.push_str(&wrap(&format!("{} {}", c.field, op_text(&c.op)), "    "));
+            }
+            t.push_str(&wrap(&format!("reason: {}", x.reason), "    "));
         }
     }
     if let Some(s) = &r.sequence {

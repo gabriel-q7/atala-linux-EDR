@@ -32,7 +32,19 @@ All notable changes to this project are documented here. The format follows
   the other 2 agree with a conditional one. It found a false positive:
   `process.exec-from-memory` (and, with a new unit file, the high-severity
   `correlation.temp-exec-then-persistence`) fires on systemd >= 255 starting
-  services through `/proc/self/fd/N`. Recorded in ADR 0007; not fixed yet.
+  services through `/proc/self/fd/N`. Fixed below.
+
+### Fixed — systemd-executor false positive (ADR 0007 run)
+
+- `process.exec-from-memory` no longer fires when systemd >= 255 starts a
+  service (PID 1's child, as root, executes its `systemd-executor`
+  descriptor `/proc/self/fd/N`); `correlation.temp-exec-then-persistence`
+  therefore no longer pairs it with a new unit file. Residual risk: a root
+  process that reparents to PID 1 before executing a memfd is not reported
+  by this rule (root is out of scope, docs/07 §7.6).
+- Rule language: `[[match.except]]` groups exclude a fact only when all of
+  their conditions hold (at least two), with a `reason` shown by
+  `atala rules show`; `none` still excludes on any single condition.
 
 ### Added — Atomic Red Team rendering (ADR 0007)
 

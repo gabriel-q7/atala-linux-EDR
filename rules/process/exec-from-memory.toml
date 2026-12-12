@@ -13,6 +13,8 @@ false_positives = [
   "Container runtimes that re-execute themselves from a memfd (runc, crun)",
   "Sandboxes and packers that load programs from memory by design",
 ]
+# Not a false positive any more (see the exception below): systemd >= 255
+# starting a system service through systemd-executor.
 attack = ["T1620", "T1027.011"]
 
 [match]
@@ -22,6 +24,25 @@ any = [
   # `**`: a memfd name may contain '/', and `*` stops at one (Phase 6).
   { field = "path", glob = ["/memfd:**"] },
   { field = "path", glob = ["/dev/fd/*", "/proc/*/fd/*"] },
+]
+
+# systemd >= 255 starts every service by forking from PID 1 and executing
+# its pinned systemd-executor descriptor, seen as an exec of
+# /proc/self/fd/N (or /dev/fd/N) by root that Atala cannot resolve (the
+# collector reads /proc/<pid>/exe only for the user's own processes, and
+# the executor replaces itself with the service binary within
+# microseconds). Found by the ART run of 2026-12-12 (ADR 0007).
+# Residual risk: a root process that reparents to PID 1 before executing
+# a memfd is not reported by this rule; root is out of Atala's threat
+# model (docs/07-detection-strategy.md, 7.6). The user's own memfd execs
+# resolve to /memfd:... and still match.
+[[match.except]]
+reason = "systemd >= 255 service start: PID 1's child executes the systemd-executor descriptor as root"
+all = [
+  { field = "ppid", in = ["1"] },
+  { field = "uid", in = ["0"] },
+  { field = "path_unresolved", in = ["true"] },
+  { field = "path", glob = ["/proc/self/fd/*", "/dev/fd/*"] },
 ]
 
 [score]
@@ -41,6 +62,26 @@ fields = { kind = "process_exec", path = "/memfd:runc_cloned:/proc/self/exe (del
 name = "descriptor path that could not be resolved"
 expect = true
 fields = { kind = "process_exec", path = "/proc/self/fd/4", path_unresolved = "true" }
+
+[[test]]
+name = "systemd-executor started by PID 1 (systemd >= 255)"
+expect = false
+fields = { kind = "process_exec", path = "/proc/self/fd/9", path_unresolved = "true", ppid = "1", uid = "0", comm = "9" }
+
+[[test]]
+name = "same descriptor exec by root under another parent"
+expect = true
+fields = { kind = "process_exec", path = "/proc/self/fd/9", path_unresolved = "true", ppid = "4242", uid = "0" }
+
+[[test]]
+name = "descriptor exec with PID 1 as parent but not root"
+expect = true
+fields = { kind = "process_exec", path = "/proc/self/fd/9", path_unresolved = "true", ppid = "1", uid = "1000" }
+
+[[test]]
+name = "resolved memfd with PID 1 as parent still alerts"
+expect = true
+fields = { kind = "process_exec", path = "/memfd:x (deleted)", path_raw = "/proc/self/fd/3", ppid = "1", uid = "0" }
 
 [[test]]
 name = "descriptor resolved to a regular program"

@@ -43,6 +43,11 @@ all  = [ { field = "category", in = ["autostart"] },
 any  = [ ... ]                        # at least one must hold (if present)
 none = [ { field = "path", glob = ["/tmp/**"] } ]
 
+[[match.except]]                      # optional, repeatable
+reason = "Why this exact case is benign"
+all = [ { field = "ppid", in = ["1"] },  # excluded only when every
+        { field = "uid", in = ["0"] } ]  # condition holds (2 or more)
+
 [score]
 base = 50                             # 1-100
 package_activity = -35                # optional, change rules only, -100..0
@@ -62,6 +67,12 @@ A condition has a `field` and exactly one operator:
 - `present`: the field exists (`true`) or not (`false`).
 
 A missing field fails `in` and `glob`.
+
+`none` excludes a fact when any one of its conditions holds. When only a
+combination is benign, use a `[[match.except]]` group instead: the fact is
+excluded only if every condition of the group holds, and `reason` is shown
+by `atala rules show`. Keep groups narrow and add fixtures for the excluded
+case and for each near miss (one condition different).
 
 Correlation rules use `kind = "correlation"`, `category = "correlation"`, a
 `[sequence]` table (`steps` with two rule ids or prefixes ending in `*`,
