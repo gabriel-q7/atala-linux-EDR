@@ -153,6 +153,13 @@ FUZZ_TIME ?= 60
 SEC := $(AUTO)/security
 
 .PHONY: security security-strict security-secrets security-sast security-sca security-fuzz security-fuzz-smoke security-dynamic
+.PHONY: install-hooks uninstall-hooks
+install-hooks: ## Install gitleaks pre-commit/pre-push hooks in this clone (secret push protection)
+	@$(SEC)/git-hooks.sh install $(APPSEC_FLAGS)
+
+uninstall-hooks: ## Remove the hooks written by install-hooks
+	@$(SEC)/git-hooks.sh uninstall
+
 security-secrets: ## Secret scan of the tree and git history (gitleaks)
 	@$(SEC)/scan-secrets.sh --history $(APPSEC_FLAGS)
 

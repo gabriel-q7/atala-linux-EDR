@@ -346,6 +346,8 @@ locally (`make security`, tools SKIPPED when missing) and in GitHub Actions
 | Practice | Tool | Gate | Where |
 |---|---|---|---|
 | Secret scanning | gitleaks, working tree and full git history | any finding | `make security-secrets`, workflow `appsec` |
+| Secret push protection | gitleaks `pre-commit` and `pre-push` hooks (opt-in per clone) | a finding blocks the commit or push | `make install-hooks` |
+| Findings review | annotations on the pull request diff and a job summary, emitted by the scripts (replaces paid code scanning); reports as workflow artifacts | — | workflows `appsec`, `fuzz` |
 | SAST | semgrep with the repository rules (`automation/security/semgrep/`); Clippy restriction lints as a report | semgrep `ERROR` | `make security-sast`, workflow `appsec` |
 | SCA | cargo-deny per `deny.toml` (cargo-audit or osv-scanner as fallbacks), all three lock files | vulnerable, unmaintained, unsound or yanked crate; licence or source outside policy | `make security-sca`, workflow `appsec` (also weekly) |
 | Dynamic testing | cargo-fuzz on eight parser targets; hostile-IPC tests; systemd unit checks | crash or sanitizer error; test failure | `make security-fuzz`, `make security-dynamic`, workflow `fuzz` |

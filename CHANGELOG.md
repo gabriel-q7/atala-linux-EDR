@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed — open-source replacements for GitHub code scanning and push protection
+
+- Secret push protection: `automation/security/git-hooks.sh` and
+  `make install-hooks` / `make uninstall-hooks` install gitleaks
+  `pre-commit` (staged changes) and `pre-push` (outgoing commits) hooks in
+  the clone; a finding blocks the commit or push. Opt-in, never overwrites
+  hooks it did not write.
+- Code scanning: the AppSec scripts report every finding (semgrep,
+  gitleaks, cargo-deny, cargo-audit, osv-scanner, fuzz crashes) as GitHub
+  annotations on the file and line (the lock-file entry for a crate) and as
+  a table in the job summary; SARIF/JSON stay workflow artifacts. No paid
+  GitHub security product is needed on the private repository. ADR 0013
+  names DefectDojo as the self-hosted option for a findings dashboard.
+
 ### Added — application security baseline (ADR 0013)
 
 - Secret scanning: `automation/security/scan-secrets.sh` runs gitleaks on

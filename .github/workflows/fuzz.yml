@@ -1,7 +1,8 @@
 # Coverage-guided fuzzing of the parsers that read untrusted input
 # (ADR 0013). Pull requests that touch parsing code replay the corpus; the
-# weekly run fuzzes every target for a few minutes. Crash inputs are uploaded
-# as an artifact: turn each into a regression test before fixing it.
+# weekly run fuzzes every target for a few minutes. A crash is annotated on
+# its target and listed in the job summary; the input is uploaded as an
+# artifact: turn it into a regression test before fixing it.
 
 name: fuzz
 

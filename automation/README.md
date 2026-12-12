@@ -23,7 +23,7 @@ configuration or loads eBPF programs.**
 |---|---|---|
 | `common/lib.sh` | Shared helpers (sourced): logging, exit codes, dry-run `run`, JSON helpers, pseudonymous host id, evidence directories | — |
 | `common/devtools.sh` | Shared resolution of ShellCheck, shfmt, gitleaks, semgrep and osv-scanner (native or opt-in pinned container) | — |
-| `common/appsec.sh` | Shared pass/fail/skip bookkeeping and `summary.json` for the AppSec scripts (sourced) | — |
+| `common/appsec.sh` | Shared pass/fail/skip bookkeeping and `summary.json` for the AppSec scripts; in GitHub Actions, findings as annotations and a job-summary table (sourced) | — |
 | `host/discover-host.sh` | Full host discovery → `host-discovery.json` + `.md` | writes `results/host/` |
 | `host/check-ebpf.sh` | Kernel config, BTF, headers, sysctls, LSM, lockdown, bpffs/tracefs, capability indicators | no |
 | `host/check-virtualization.sh` | CPU extensions, `/dev/kvm`, KVM module/nesting, QEMU/libvirt | no |
@@ -44,6 +44,7 @@ configuration or loads eBPF programs.**
 | `security/scan-secrets.sh` | gitleaks on the working tree and, with `--history`, every commit; redacted JSON reports (ADR 0013) | writes `results/security/` |
 | `security/sast.sh` | semgrep with `security/semgrep/` rules (ERROR gates, WARNING listed) and a report-only Clippy pass with security lints | writes `results/security/` |
 | `security/sca.sh` | cargo-deny on the workspace, eBPF and fuzz lock files per `deny.toml`; cargo-audit or (`--container`) osv-scanner as advisory-only fallbacks | writes `results/security/` |
+| `security/git-hooks.sh` | Secret push protection: `install`/`uninstall`/`status` of gitleaks `pre-commit` (staged changes) and `pre-push` (outgoing commits) hooks in this clone; refuses to overwrite other hooks; `--dry-run` | writes the clone's hooks directory (`install`, `uninstall`) |
 | `security/fuzz.sh` | cargo-fuzz targets in `fuzz/`, timed (`--time`) or corpus replay (`--smoke`); crash inputs copied to the evidence | writes `fuzz/corpus`, `fuzz/artifacts`, `results/security/` |
 | `evidence/collect-system-info.sh` | Run metadata JSON | optional file |
 | `evidence/generate-manifest.sh` | Create/verify `manifest.sha256` | writes manifest |

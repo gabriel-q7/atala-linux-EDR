@@ -1,7 +1,9 @@
 # AppSec baseline (ADR 0013): secret scanning, SAST and SCA with the same
-# scripts as `make security-*`. Reports are uploaded as workflow artifacts:
-# the repository is private, and code scanning (SARIF upload) needs GitHub
-# Code Security there.
+# scripts as `make security-*`. Instead of GitHub code scanning (paid on a
+# private repository), the scripts report findings as annotations on the
+# pull request diff and as a Markdown table in the job summary; the full
+# reports (SARIF, JSON) are workflow artifacts, importable into a
+# self-hosted DefectDojo if a findings dashboard is ever needed.
 
 name: appsec
 

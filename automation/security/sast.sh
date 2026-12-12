@@ -101,9 +101,16 @@ else
       | (.tool.driver.rules | map({key: .id, value: .defaultConfiguration.level}) | from_entries) as $lv
       | .results[]
       | {level: (.level // $lv[.ruleId] // "warning"), rule: (.ruleId | sub("^.*\\."; "")),
-         at: "\(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)"}' \
+         file: .locations[0].physicalLocation.artifactLocation.uri,
+         line: .locations[0].physicalLocation.region.startLine,
+         message: .message.text}
+      | .at = "\(.file):\(.line)"' \
       "${sarif}")"
     jq -r '"  \(.level | ascii_upcase)  \(.rule)  \(.at)"' <<<"${findings}" | sort >&2
+    while IFS=$'\t' read -r level file line rule message; do
+      [[ -n "${file}" ]] || continue
+      appsec_annotate "${level}" "${file}" "${line}" "semgrep: ${rule}" "${message}"
+    done < <(jq -r '[.level, .file, (.line | tostring), .rule, .message] | @tsv' <<<"${findings}")
     errors="$(jq -s '[.[] | select(.level == "error")] | length' <<<"${findings}")"
     warnings="$(jq -s '[.[] | select(.level != "error")] | length' <<<"${findings}")"
     log_info "semgrep: ${errors} error(s), ${warnings} warning(s) for review"

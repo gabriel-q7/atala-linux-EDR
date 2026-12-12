@@ -73,6 +73,17 @@ appsec_evidence_dir sca "${out}"
 # name -> manifest directory
 readonly TARGETS=(workspace:. ebpf:sensor/ebpf fuzz:fuzz)
 
+# lock_path <manifest dir> : the lock file, relative to the repository root.
+lock_path() { [[ "$1" == "." ]] && printf 'Cargo.lock' || printf '%s/Cargo.lock' "$1"; }
+
+# lock_line <lock file> <crate> <version> : line of that package's entry.
+lock_line() {
+  awk -v n="name = \"$2\"" -v v="version = \"$3\"" '
+    $0 == n { at = NR; next }
+    at && $0 == v { print at; exit }
+    /^\[\[package\]\]/ { at = 0 }' "$1" 2>/dev/null
+}
+
 # Advisory IDs ignored in deny.toml, one per line.
 ignored_ids() {
   have python3 || return 0
@@ -101,6 +112,19 @@ if have cargo-deny; then
     jq -r 'select(.type == "diagnostic") | .fields
       | select(.severity == "error")
       | "  \(.code // "-")  \(.message)"' "${APPSEC_OUT}/${name}.json" >&2 2>/dev/null || true
+    before=${#APPSEC_FINDINGS[@]}
+    lock="$(lock_path "${dir}")"
+    while IFS=$'\t' read -r code span message; do
+      read -r crate version _ <<<"${span}"
+      appsec_annotate error "${lock}" "$(lock_line "${lock}" "${crate:-}" "${version:-}")" \
+        "cargo-deny: ${code}" "${message}${span:+ (${crate} ${version})}"
+    done < <(jq -r 'select(.type == "diagnostic") | .fields | select(.severity == "error")
+      | [(.code // "-"), (.labels[0].span // ""), .message] | @tsv' \
+      "${APPSEC_OUT}/${name}.json" 2>/dev/null || true)
+    if ((rc != 0 && ${#APPSEC_FINDINGS[@]} == before)); then
+      appsec_annotate error "${lock}" "" "cargo-deny: ${name}" \
+        "cargo-deny exited ${rc} without a policy diagnostic (lock file out of date, network?); see ${name}.json in the report."
+    fi
     if ((rc == 0)); then appsec_pass "${name}"; else appsec_fail "${name}" "see ${name}.json"; fi
   done
   appsec_finish "SCA"
@@ -118,6 +142,14 @@ if have cargo-audit; then
     jq -r '(.vulnerabilities.list[]?, (.warnings // {} | .[][]?))
       | "  \(.advisory.id // .kind)  \(.package.name) \(.package.version)  \(.advisory.title // "")"' \
       "${APPSEC_OUT}/${name}.json" >&2 2>/dev/null || true
+    lock="$(lock_path "${dir}")"
+    while IFS=$'\t' read -r id pkg title; do
+      read -r crate version <<<"${pkg}"
+      appsec_annotate error "${lock}" "$(lock_line "${lock}" "${crate}" "${version}")" \
+        "cargo-audit: ${id}" "${pkg}: ${title}"
+    done < <(jq -r '(.vulnerabilities.list[]?, (.warnings // {} | .[][]?))
+      | [(.advisory.id // .kind), "\(.package.name) \(.package.version)", (.advisory.title // "")] | @tsv' \
+      "${APPSEC_OUT}/${name}.json" 2>/dev/null || true)
     if ((rc == 0)); then appsec_pass "${name}"; else appsec_fail "${name}" "see ${name}.json"; fi
   done
   appsec_skip licenses-sources-bans "cargo-deny not installed"
@@ -145,6 +177,12 @@ if [[ "${ATALA_USE_CONTAINER}" == "1" && ${#TOOL_CMD[@]} -gt 0 ]]; then
         | {id, package: $p.name, version: $p.version, summary} ]' \
       "${IGNORED[@]}" <"${APPSEC_OUT}/${name}.json")"
     jq -r '.[] | "  \(.id)  \(.package) \(.version)  \(.summary // "")"' <<<"${open}" >&2
+    lock="$(lock_path "${dir}")"
+    while IFS=$'\t' read -r id pkg summary; do
+      read -r crate version <<<"${pkg}"
+      appsec_annotate error "${lock}" "$(lock_line "${lock}" "${crate}" "${version}")" \
+        "osv-scanner: ${id}" "${pkg}: ${summary}"
+    done < <(jq -r '.[] | [.id, "\(.package) \(.version)", (.summary // "")] | @tsv' <<<"${open}")
     if [[ "$(jq length <<<"${open}")" == "0" ]]; then
       appsec_pass "${name}"
     else

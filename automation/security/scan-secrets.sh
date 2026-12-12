@@ -85,6 +85,11 @@ gitleaks_scan() {
       appsec_fail "${name}" "${count} finding(s), see ${report#"${ATALA_ROOT}"/}"
       jq -r '.[] | "  \(.RuleID)  \(.File):\(.StartLine)  \(.Commit // "" | .[0:12])"' \
         "${report}" >&2 2>/dev/null || true
+      while IFS=$'\t' read -r rule file line commit; do
+        appsec_annotate error "${file}" "${line}" "gitleaks: ${rule}" \
+          "Possible secret (${rule})${commit:+ in commit ${commit}}. Rotate it, then remove it from history; see docs/04-security-model.md section 4.9."
+      done < <(jq -r '.[] | [.RuleID, .File, (.StartLine | tostring), (.Commit // "" | .[0:12])] | @tsv' \
+        "${report}" 2>/dev/null || true)
       ;;
     *) appsec_fail "${name}" "gitleaks exited ${rc}, see ${name}.log" ;;
   esac

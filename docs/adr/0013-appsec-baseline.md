@@ -80,6 +80,7 @@ Option 1. Scripts in `automation/security/`, shared bookkeeping in
 | Area | Command | Gate | Report only |
 |---|---|---|---|
 | Secrets | `make security-secrets` → `scan-secrets.sh --history` | any gitleaks finding in the tree or any commit | — |
+| Push protection | `make install-hooks` → `git-hooks.sh` (pre-commit: staged changes; pre-push: commits being pushed) | a gitleaks finding blocks the commit or push | — |
 | SAST | `make security-sast` → `sast.sh` | semgrep `ERROR` rules | semgrep `WARNING` rules; Clippy `indexing_slicing`, `arithmetic_side_effects`, `cast_possible_truncation`, `unwrap_used`, `expect_used`, `panic` on protocol, core and sensor |
 | SCA | `make security-sca` → `sca.sh` | vulnerable, unmaintained, unsound or yanked crate; licence outside the allow list; source other than crates.io; wildcard version | duplicate versions |
 | Dynamic | `make security-fuzz`, `make security-fuzz-smoke`, `make security-dynamic` | a crash or sanitizer error; hostile-IPC and unit-check failures | coverage numbers |
@@ -110,8 +111,18 @@ Rules and policies:
   (secrets, SAST, SCA on push, pull request and weekly), `fuzz.yml` (corpus
   replay on pull requests touching parsers, 300 s per target weekly).
   `permissions: contents: read`, `persist-credentials: false`, actions
-  pinned by commit SHA. Reports are workflow artifacts. Dependabot opens
-  weekly updates for the three lock files and the actions.
+  pinned by commit SHA. Dependabot opens weekly updates for the three lock
+  files and the actions.
+
+Open-source replacements for GitHub's paid security features (the
+repository is private, where code scanning and secret push protection need
+GitHub Code Security and Secret Protection):
+
+| GitHub feature | Replacement | How |
+|---|---|---|
+| Code scanning alerts | Workflow annotations and job summary | `appsec_annotate` (`automation/common/appsec.sh`) prints `::error`/`::warning` workflow commands for every semgrep, gitleaks, cargo-deny/cargo-audit/osv-scanner and fuzz finding, at the file and line (lock-file entry for a crate); GitHub shows them on the pull request diff with no extra permission. Each script appends a pass/fail and findings table to the job summary. Full SARIF/JSON reports are workflow artifacts (30 days) |
+| Findings history and triage dashboard | Not needed yet; [DefectDojo](https://github.com/DefectDojo/django-DefectDojo) (BSD-3-Clause, self-hosted) imports the same artifacts (semgrep SARIF, gitleaks JSON, cargo-audit JSON) if it ever is | — |
+| Secret push protection | gitleaks git hooks, opt-in per clone | `make install-hooks` writes `pre-commit` (`gitleaks git --pre-commit --staged`) and `pre-push` (`gitleaks git --log-opts=<remote>..<local>`) wrappers; refuses to overwrite foreign hooks; `--no-verify` bypasses, so the `appsec` workflow's full-history scan stays the backstop |
 
 ## Consequences
 
@@ -149,8 +160,13 @@ semgrep workflow rules, and every parser change the corpus replay.
   CI runs.
 - osv-scanner sends package names and versions to osv.dev; it is used only
   with `--container`.
-- Code scanning and push protection for secrets are not available on the
-  private repository without GitHub's paid security products.
+- The hooks are opt-in and can be bypassed with `--no-verify`; unlike
+  server-side push protection they do not protect clones that never ran
+  `make install-hooks`. CI scans every push, but only after the secret has
+  reached GitHub, so it must still be rotated.
+- Annotations have no state: a finding reappears on every run until fixed,
+  and GitHub shows at most 10 error and 10 warning annotations per step
+  (the job summary lists up to 50 and the artifact all of them).
 
 ## Validation still required
 
@@ -161,5 +177,8 @@ semgrep workflow rules, and every parser change the corpus replay.
    RUSTSEC-2026-0459 ignore.
 4. Longer fuzz runs (hours) on `frame`, `config` and `rules`; keep the
    corpus between CI runs (cache or artifact).
-5. Enable GitHub secret scanning with push protection if the repository
-   becomes public or the plan allows it.
+5. Install the hooks in every clone used for development and confirm a
+   blocked push on a planted test key (done on a scratch repository
+   2026-12-12, not yet in a real clone).
+6. First annotated pull request on GitHub (annotations and job summary
+   were checked with a simulated `GITHUB_ACTIONS` environment only).

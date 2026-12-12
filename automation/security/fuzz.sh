@@ -142,6 +142,8 @@ for t in "${targets[@]}"; do
     while IFS= read -r f; do
       cp -- "${f}" "${APPSEC_OUT}/crashes/${t}/"
       log_error "  crash input: ${f}  (replay: cargo +nightly fuzz run --fuzz-dir fuzz ${t} ${f})"
+      appsec_annotate error "fuzz/fuzz_targets/${t}.rs" 1 "fuzz: ${t} crashed" \
+        "Crash input $(basename -- "${f}") is in the uploaded report (crashes/${t}/). Replay: cargo +nightly fuzz run --fuzz-dir fuzz ${t} <input>"
     done <<<"${new}"
   fi
   grep -m 3 -E 'panicked at|ERROR: (libFuzzer|AddressSanitizer)' "${APPSEC_OUT}/${t}.log" | sed 's/^/  /' >&2 || true

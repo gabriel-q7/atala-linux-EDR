@@ -101,7 +101,10 @@ Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`,
 ## Secrets
 
 Never commit credentials, tokens or private keys, not even in tests: use
-obviously fake values. `make security-secrets` (gitleaks) scans the tree and
+obviously fake values. Run `make install-hooks` once per clone: gitleaks
+then checks staged changes before each commit and the outgoing commits
+before each push, and blocks on a finding (add `APPSEC_FLAGS=--container`
+if gitleaks is not installed). `make security-secrets` scans the tree and
 the whole history; CI runs it on every push. A secret that reached a commit
 is rotated first, then removed from history.
 
