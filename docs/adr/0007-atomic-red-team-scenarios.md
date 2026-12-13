@@ -159,5 +159,42 @@ SHA-256 digests before rendering.
    - `expect_phase3`/`expect_phase4` assume a reconcile as root in places;
      the guest reconciles as the user (the per-user deployment of ADR
      0012). Either record per-identity predictions or add a root reconcile.
-4. Promote this ADR to Accepted: the first full evidence-backed run exists;
+4. Second batch, 2026-12-13: 12 more atomics (31 listed), chosen to reach
+   rules the first batch never exercised; predictions recorded before the
+   run (`results/atomic/20261213T214319Z-run/`, the rc.local and `at`
+   rows rerun in `results/atomic/20261213T215340Z-run/` after the marker
+   fix below). No guest error, no unexpected alert:
+   - Triggers that matched: T1136.001 #6 and T1546.004 #7
+     (`filesystem.sensitive-config`, `baseline.new-user`), T1546.004 #1,
+     #4 and #6 (`persistence.shell-startup`), T1053.006 #1
+     (`persistence.system-systemd-unit`, `baseline.new-enabled-service`),
+     T1556.003 #1 (`filesystem.sensitive-config` for `/etc/pam.d/su-l`).
+   - Blind spots confirmed (no alert): transient system timer
+     (`/run/systemd/transient` is not watched), `/etc/rc.local` (not
+     watched, although systemd still runs it at boot through
+     `systemd-rc-local-generator`), `LD_PRELOAD` in the environment, private
+     SSH key discovery (file reads are not observed).
+   - `check`: T1053.002 `at` job. Debian queues jobs in
+     `/var/spool/cron/atjobs`, readable only by root and daemon, so a
+     reconcile as the user sees nothing; the watched `/var/spool/at` does
+     not exist on Debian.
+   - Findings, not yet acted on: T1136.001 #6 is named "root UID and GID"
+     but runs `useradd -g 0`, so `baseline.uid0-account` stays untested
+     by ART and needs an own scenario; a second account's shell startup
+     files are not watched when reconcile runs as another user (T1546.004
+     #7); `/etc/rc.local` and transient units are candidates for the
+     watched locations.
+   - Runner fix: an atomic whose output lacked a final newline glued the
+     next section marker to it and the host recorded an empty `attack_rc`
+     (rc.local). The guest now ends every captured stream with a newline.
+   - Full run of all 31 after the fix
+     (`results/atomic/20261213T215637Z-run/`, manifest verified): 16
+     match, 11 pass, 3 check (T1053.003 #1, T1098.004, T1053.002, as
+     predicted), no unexpected alert; the port scan again stored 65,535
+     events with no drop. One control (T1059.004 #13) was a guest-error
+     because the host suspended during its boot (19:33 to 20:02, host
+     journal); rerun alone, it passed (`results/atomic/20261213T230311Z-run/`).
+     Do not let the host sleep during a run: the guest's duration timers
+     expire on resume.
+5. Promote this ADR to Accepted: the first full evidence-backed run exists;
    left to the maintainer after reviewing the findings above.

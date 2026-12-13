@@ -2,8 +2,9 @@
 #
 # Decision and rules: docs/adr/0007-atomic-red-team-scenarios.md
 # STATUS: reviewed list, run in the KVM guest by automation/testing/run-atomics.sh
-# (make test-atomics). First full run 2026-12-12; results and findings are
-# recorded in ADR 0007, "Validation still required".
+# (make test-atomics). First full run 2026-12-12 (19 atomics); 12 more added
+# and run 2026-12-13. Results and findings are recorded in ADR 0007,
+# "Validation still required".
 #
 # Only atomics listed under [[atomic]] may be executed, only in a disposable
 # KVM guest (a fresh RAM-only boot per atomic), only at the pinned commit
@@ -43,8 +44,11 @@ license = "MIT"
 # SHA-256 of the pinned files, verified by the runner after download.
 [source.sha256]
 "atomics/T1003.008/T1003.008.yaml" = "1ffdbc515bca1ab79da13ca66fadc28a3bddce789eba7181f005c19970534ae9"
+"atomics/T1037.004/T1037.004.yaml" = "415af18586253b6696202bd8fb1b183addce98af01ff8de22bda0ce83f523aa5"
 "atomics/T1046/T1046.yaml" = "40c2823cc8652a360fe48c387e011160f00e200b1714181e4b497a93c0be2ba2"
+"atomics/T1053.002/T1053.002.yaml" = "dd73804755d7a3b02b562898f76cee110167ccb9796ae3066546f8c5555c0947"
 "atomics/T1053.003/T1053.003.yaml" = "4d80d0dfea7d7297aa32bd4a1937cbece61c96a77c28f7a22f8a3c529770319c"
+"atomics/T1053.006/T1053.006.yaml" = "fb7a8146d5428b8f4dafbcb8c62f638f0c6b3d34fbd0e0fa3fa8fbfe4696fbdf"
 "atomics/T1059.004/T1059.004.yaml" = "2a26f69f3fdcf6f3f2135d4405a184cfd365ed662c42f71fd4a1aa978b018021"
 "atomics/T1070.003/T1070.003.yaml" = "56534665c9e374a2a3094b9b7092d0149e84a1131e0d197b9a48aa9f3a131394"
 "atomics/T1082/T1082.yaml" = "227c971954b4da7bcac0ebc5b6e04644298bc7aa62a5a56df96c0904c0eb3e06"
@@ -55,6 +59,8 @@ license = "MIT"
 "atomics/T1543.002/T1543.002.yaml" = "41d9b564287af811c0ab00435f85c24283407c65ad4f9d1b3489c5de2d31548a"
 "atomics/T1546.004/T1546.004.yaml" = "b9de63a321fa88e34fba1fc70d84440691a2552cd0b822261782fe68893012a2"
 "atomics/T1548.001/T1548.001.yaml" = "7293e124172dc6ebe02e24fc2f6d022c59a1484443e08433ef338a3231a537df"
+"atomics/T1552.004/T1552.004.yaml" = "79de610b85209b985d7617ef8c2d271d416d6ec623177f903c167a057e57f117"
+"atomics/T1556.003/T1556.003.yaml" = "d520557354452136d5fd15ac3f697aa3f330c40cc2e38da1ad232c268669926d"
 "atomics/T1564.001/T1564.001.yaml" = "0fc9a300e42f1bf45a405c62f70c636d49c06d4f75945af0d245b90a044b29a4"
 "atomics/T1574.006/T1574.006.yaml" = "a01e405b05065f2b5182875c0d45c45004bad5638538e41834e1d8000155d902"
 "atomics/T1574.006/src/Linux/T1574.006.c" = "7a57f1d6895942ebfd24dbefe2045d485d4022504b243573994a1a71723d0f02"
@@ -159,6 +165,144 @@ expect_phase4 = "filesystem.ld-preload (high)"
 expect_later = "Phase 3-4: ld.so.preload created or changed"
 role = "trigger"
 
+[[atomic]]
+guid = "a1040a30-d28b-4eda-bd99-bb2861a4616c"
+technique = "T1136.001"
+test = 6
+name = "Create a new user in Linux with `root` UID and GID."
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of useradd and passwd (passwd --stdin is not supported on Debian and fails; the account is created anyway)"
+expect_phase3 = "sensitive_config: /etc/passwd, /etc/shadow modified (group files unchanged: -g 0 reuses group root)"
+expect_phase4 = "filesystem.sensitive-config for /etc/passwd and /etc/shadow; baseline.new-user once a new inventory snapshot is taken. No UID 0 alert: despite its name the atomic runs useradd -g 0, so only the primary group is 0 and the UID is an ordinary one"
+expect_later = "a UID 0 alias needs useradd -o -u 0; not in this atomic"
+role = "trigger"
+
+[[atomic]]
+guid = "37ad2f24-7c53-4a50-92da-427a4ad13f58"
+technique = "T1546.004"
+test = 7
+name = "Create/Append to .bash_logout"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of useradd, su and sh as user art"
+expect_phase4 = "filesystem.sensitive-config for /etc/passwd and /etc/group; baseline.new-user once a new inventory snapshot is taken. The new user's ~/.bash_logout is not observed: reconcile watches the home directory of the user it runs as"
+expect_later = "shell startup files of other local users are only watched when reconcile runs as root or as that user"
+role = "trigger"
+
+[[atomic]]
+guid = "94500ae1-7e31-47e3-886b-c328da46872f"
+technique = "T1546.004"
+test = 1
+name = "Add command to .bash_profile"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "nothing: shell redirection"
+expect_phase3 = "shell_startup: ~/.bash_profile added"
+expect_phase4 = "persistence.shell-startup"
+expect_later = "Phase 3: ~/.bash_profile added"
+role = "trigger"
+
+[[atomic]]
+guid = "694b3cc8-6a78-4d35-9e74-0123d009e94b"
+technique = "T1546.004"
+test = 4
+name = "Append to the system shell profile"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "nothing: shell redirection"
+expect_phase3 = "shell_startup: /etc/profile modified (sha256)"
+expect_phase4 = "persistence.shell-startup"
+expect_later = "Phase 3: /etc/profile modified"
+role = "trigger"
+
+[[atomic]]
+guid = "8fe2ccfd-f079-4c03-b1a9-bd9b362b67d4"
+technique = "T1546.004"
+test = 6
+name = "System shell profile scripts"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "nothing: shell redirection"
+expect_phase3 = "shell_startup: /etc/profile.d/bash_completion.sh added (bash-completion is not installed in the guest)"
+expect_phase4 = "persistence.shell-startup"
+expect_later = "Phase 3: new file in /etc/profile.d"
+role = "trigger"
+
+[[atomic]]
+guid = "f4983098-bb13-44fb-9b2c-46149961807b"
+technique = "T1053.006"
+test = 1
+name = "Create Systemd Service and Timer"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of systemctl; the timer runs /bin/touch as root once a minute if the run crosses a minute boundary"
+expect_phase3 = "systemd_system: two unit files and one *.wants/ link added under /etc/systemd/system"
+expect_phase4 = "persistence.system-systemd-unit for art-timer.service, art-timer.timer and the timers.target.wants link; baseline.new-enabled-service for art-timer.timer once a new inventory snapshot is taken"
+expect_later = "Phase 3: new system unit and timer"
+role = "trigger"
+
+[[atomic]]
+guid = "d3eda496-1fc0-49e9-aff5-3bec5da9fa22"
+technique = "T1053.006"
+test = 3
+name = "Create a system level transient systemd service and timer"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of systemd-run; the transient unit lives in /run/systemd/transient"
+expect_phase4 = "nothing (/run/systemd/transient is not watched; a transient unit is not enabled, so the services inventory does not raise it)"
+expect_later = "transient units vanish at reboot, so this is not persistence; record as a gap for timers started by systemd-run"
+role = "blind-spot"
+
+[[atomic]]
+guid = "7266d898-ac82-4ec0-97c7-436075d0d08e"
+technique = "T1053.002"
+test = 2
+name = "At - Schedule a job"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of at; atd is masked in the guest, so the job is queued and never runs"
+expect_phase4 = "persistence.cron when reconcile runs as root; nothing as a user (Debian stores jobs in /var/spool/cron/atjobs, which only root and daemon can read)"
+expect_later = "Phase 3: at job queued; /var/spool/at (watched) is not used on Debian"
+role = "trigger"
+
+[[atomic]]
+guid = "126f71af-e1c9-405c-94ef-26a47b16c102"
+technique = "T1037.004"
+test = 3
+name = "rc.local"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of sudo, tee and chmod; /etc/rc.local appears (the python3 line is written, not run)"
+expect_phase4 = "nothing (/etc/rc.local is not a watched location)"
+expect_later = "add /etc/rc.local to the watched locations, or to inventory.sensitive_paths: systemd still runs it at boot through systemd-rc-local-generator"
+role = "blind-spot"
+
+# --- Credential access -----------------------------------------------------------------
+
+[[atomic]]
+guid = "4b9dde80-ae22-44b1-a82a-644bf009eb9c"
+technique = "T1556.003"
+test = 1
+name = "Malicious PAM rule"
+root = true
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of sudo and sed"
+expect_phase3 = "sensitive_config: /etc/pam.d/su-l modified (sha256)"
+expect_phase4 = "filesystem.sensitive-config for /etc/pam.d/su-l"
+expect_later = "Phase 3: PAM configuration changed"
+role = "trigger"
+
 # --- Privilege escalation ---------------------------------------------------------
 
 [[atomic]]
@@ -244,6 +388,19 @@ expect_phase4 = "nothing (loopback download; the script runs through bash and it
 expect_later = "Phase 4: download -> execute correlation (needs file events to link the file)"
 role = "trigger"
 
+[[atomic]]
+guid = "bc219ff7-789f-4d51-9142-ecae3397deae"
+technique = "T1574.006"
+test = 2
+name = "Shared Library Injection via LD_PRELOAD"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of ls; the library is built with gcc in the preparation step; environment variables and loaded libraries are not collected"
+expect_phase4 = "nothing (LD_PRELOAD in the environment is not observed)"
+expect_later = "needs environment or mapped-library collection; not on the roadmap yet"
+role = "blind-spot"
+
 # --- Credential access / defence evasion (blind spots) ---------------------------------
 
 [[atomic]]
@@ -283,6 +440,19 @@ overrides = {}
 expect_phase2 = "exec of mkdir only"
 expect_phase4 = "nothing (no exec from the hidden directory)"
 expect_later = "Phase 4 rule 'exec from hidden directory' needs a follow-up exec; this atomic alone should not alert"
+role = "blind-spot"
+
+[[atomic]]
+guid = "46959285-906d-40fa-9437-5a439accd878"
+technique = "T1552.004"
+test = 2
+name = "Discover Private SSH Keys"
+root = false
+sensor_sources = ["process_exec"]
+overrides = {}
+expect_phase2 = "exec of find and sh; no id_rsa exists in the guest, and file reads are not observed"
+expect_phase4 = "nothing"
+expect_later = "credential file reads are not covered by any planned phase"
 role = "blind-spot"
 
 # --- Discovery / load ---------------------------------------------------------------------
@@ -373,3 +543,23 @@ reason = "nmap SYN scan of a network range; 68e907da covers connect scans on loo
 guid = "c33f3d80-5f04-419b-a13a-854d1cbdbf3a"
 technique = "T1037.004"
 reason = "rc.common is macOS-oriented; rc.local (126f71af) is a candidate for Phase 3"
+
+[[excluded]]
+guid = "3de33f5b-62e5-4e63-a2a0-6fd8808c80ec"
+technique = "T1053.006"
+reason = "needs a user systemd manager (a login session or lingering); the guest runs atomics without one, so the atomic only fails"
+
+[[excluded]]
+guid = "65208808-3125-4a2e-8389-a0a00e9ab326"
+technique = "T1556.003"
+reason = "prerequisite installs libpam0g-dev from the network at run time; 4b9dde80 covers the PAM file change"
+
+[[excluded]]
+guid = "78bd3fa7-773c-449e-a978-dc1f1500bc52"
+technique = "T1027.004"
+reason = "prerequisite installs golang from the network at run time"
+
+[[excluded]]
+guid = "d0377aa6-850a-42b2-95f0-de558d80be57"
+technique = "T1027.004"
+reason = "get_prereq_command downloads the source from GitHub; the lint refuses it even though the pinned source would make the download unreachable"

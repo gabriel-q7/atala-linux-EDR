@@ -16,15 +16,16 @@ FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0
 #   sudo, gcc + libc6-dev (T1574.006 prerequisite), curl + python3 (T1105
 #   loopback download), gawk (T1059.004 awk), setcap (libcap2-bin),
 #   ping (iputils-ping), hostname, setpriv (util-linux, in the base).
-# cron is installed for the crontab command only; cron.service is masked
-# below so nothing an atomic schedules ever runs.
+# cron and at are installed for the crontab and at commands only;
+# cron.service and atd.service are masked below so nothing an atomic
+# schedules ever runs.
 # libsqlite3-0 is a runtime dependency of the atala binary; cpio is used by
 # build-art-rootfs.sh to repack this filesystem. dbus: without a system bus,
 # `systemctl` run as the unprivileged user fails and the inventory's
 # services source is unavailable.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      systemd systemd-sysv dbus sudo cron gcc libc6-dev curl python3 gawk \
+      systemd systemd-sysv dbus sudo cron at gcc libc6-dev curl python3 gawk \
       libcap2-bin iputils-ping hostname procps libsqlite3-0 cpio \
  && apt-get clean \
  && rm -rf /var/lib/apt/lists/* /usr/share/doc /usr/share/man /usr/share/info \
@@ -45,7 +46,7 @@ RUN printf 'a7a1a0000000000000000000000a7a1a\n' > /etc/machine-id \
  && echo atala-art-guest > /etc/hostname \
  && systemctl mask getty.target serial-getty@.service console-getty.service \
       systemd-firstboot.service apt-daily.timer apt-daily-upgrade.timer \
-      dpkg-db-backup.timer e2scrub_all.timer fstrim.timer cron.service \
+      dpkg-db-backup.timer e2scrub_all.timer fstrim.timer cron.service atd.service \
       systemd-tmpfiles-clean.timer \
  && systemctl set-default multi-user.target
 

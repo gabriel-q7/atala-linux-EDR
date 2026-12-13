@@ -255,7 +255,8 @@ while IFS=$'\t' read -r guid role expect; do
   section "${log}" sessions | jq -e 'type == "array" and length == 1' >/dev/null 2>&1 || evidence_ok=0
   actual="$(section "${log}" alerts | jq -r '.[].rule_id' 2>/dev/null | sort -u | paste -sd, -)" || actual=""
   expected="$(grep -oE '[a-z]+\.[a-z0-9-]+' <<<"${expect}" | grep -Fxf <(printf '%s\n' "${known_rules}") | sort -u | paste -sd, -)" || expected=""
-  attack_rc="$(tr -d '\r' <"${log}" | sed -n 's/^ATALA-ART-END-SECTION attack rc=//p')"
+  # From the final line, which the guest writes after its own output.
+  attack_rc="$(tr -d '\r' <"${log}" | sed -n 's/^ATALA-ART-END rc=0 attack_rc=\([0-9]*\)$/\1/p')"
   if ! tr -d '\r' <"${log}" | grep -q '^ATALA-ART-END rc=0' || ((evidence_ok == 0)); then
     status="guest-error"
   elif [[ "${role}" == control || "${role}" == blind-spot ]]; then

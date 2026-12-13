@@ -6,6 +6,30 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — 12 more curated ART atomics (ADR 0007)
+
+- `tests/atomic/curated.toml` lists 31 atomics (was 19): a UID/GID 0
+  account, a second account's `.bash_logout`, `~/.bash_profile`,
+  `/etc/profile`, `/etc/profile.d`, a systemd service and timer, a
+  transient system timer, an `at` job, `rc.local`, a malicious PAM rule,
+  `LD_PRELOAD` and private SSH key discovery. Predictions were recorded
+  before the run; the results and the gaps they document are in ADR 0007.
+- Four more reviewed exclusions: the user transient timer (no user service
+  manager in the guest), the PAM module and Go compile atomics (their
+  prerequisites install packages from the network) and the C compile
+  atomic (its prerequisite would download from GitHub; the lint refuses
+  it).
+- The guest image installs `at`, with `atd.service` masked like
+  `cron.service`, so a queued job never runs.
+
+### Fixed — ART guest output markers
+
+- An atomic whose output did not end with a newline glued the next
+  section marker onto its last line, and the host recorded an empty
+  `attack_rc` (seen with T1037.004 `rc.local`). The guest now ends every
+  captured stream with a newline, and the host reads `attack_rc` from the
+  final `ATALA-ART-END` line.
+
 ## [0.1.2] - 2026-12-12
 
 Supersedes 0.1.1: the `v0.1.1` release run failed in the SCA job, so no

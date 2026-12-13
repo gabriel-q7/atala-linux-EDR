@@ -62,6 +62,15 @@ grep -qw 'atala.art=1' /proc/cmdline || refuse "kernel command line lacks atala.
 . "${art}/plan.env"
 budget="${ART_BUDGET:-20}"
 
+# append_out <file>: copy a captured stream to the evidence port, ending
+# it with a newline so the next marker always starts a line (an atomic's
+# output need not end with one, e.g. `printf 'exit 0' | tee -a`).
+append_out() {
+  cat "$1" >>"${out}"
+  if [ -s "$1" ] && [ -n "$(tail -c 1 "$1")" ]; then
+    printf '\n' >>"${out}"
+  fi
+}
 # section <name> <command...>: run a command; stdout between the <name>
 # markers, stderr in a separate <name>.stderr block, so diagnostics (for
 # example ld.so complaining about /etc/ld.so.preload) never corrupt JSON.
@@ -70,11 +79,12 @@ section() {
   shift
   emit "ATALA-ART-BEGIN ${name}"
   rc=0
-  "$@" >>"${out}" 2>/tmp/section.err || rc=$?
+  "$@" >/run/atala-art-section.out 2>/tmp/section.err || rc=$?
+  append_out /run/atala-art-section.out
   emit "ATALA-ART-END-SECTION ${name} rc=${rc}"
   if [ -s /tmp/section.err ]; then
     emit "ATALA-ART-BEGIN ${name}.stderr"
-    cat /tmp/section.err >>"${out}"
+    append_out /tmp/section.err
     emit "ATALA-ART-END-SECTION ${name}.stderr rc=0"
   fi
   return "${rc}"
@@ -147,7 +157,8 @@ sleep 3
 # --- The atomic --------------------------------------------------------------
 emit "ATALA-ART-BEGIN attack"
 attack_rc=0
-as_atomic timeout --kill-after=5 "$((budget - 2))" "${art}/attack.sh" >>"${out}" 2>&1 || attack_rc=$?
+as_atomic timeout --kill-after=5 "$((budget - 2))" "${art}/attack.sh" >/run/atala-art-attack.out 2>&1 || attack_rc=$?
+append_out /run/atala-art-attack.out
 emit "ATALA-ART-END-SECTION attack rc=${attack_rc}"
 
 sensor_rc=0
