@@ -341,19 +341,19 @@ Decided in [ADR 0003](adr/0003-local-ipc.md):
 
 Decided in [ADR 0013](adr/0013-appsec-baseline.md). The same scripts run
 locally (`make security`, tools SKIPPED when missing) and in GitHub Actions
-(`--strict`, a skipped tool fails). The `appsec` workflow runs weekly, on
-demand and before every release tag; it does not run on each push or pull
-request. Only a `v*` tag publishes a release (ADR 0014).
+(`--strict`, a skipped tool fails). The `appsec` workflow runs on demand and
+before every release tag; it does not run on each push or pull request, and
+has no scheduled run (to save Actions minutes). Only a `v*` tag publishes a release (ADR 0014).
 
 | Practice | Tool | Gate | Where |
 |---|---|---|---|
-| Secret scanning | gitleaks, working tree and full git history | any finding | `make security-secrets`, workflow `appsec` (weekly, release) |
+| Secret scanning | gitleaks, working tree and full git history | any finding | `make security-secrets`, workflow `appsec` (manual, release) |
 | Secret push protection | gitleaks `pre-commit` and `pre-push` hooks (opt-in per clone) | a finding blocks the commit or push | `make install-hooks` |
 | Findings review | annotations on the scanned commit and a job summary, emitted by the scripts (replaces paid code scanning); reports as workflow artifacts | — | workflows `appsec`, `fuzz` |
-| SAST | semgrep with the repository rules (`automation/security/semgrep/`); Clippy restriction lints as a report | semgrep `ERROR` | `make security-sast`, workflow `appsec` (weekly, release) |
-| SCA | cargo-deny per `deny.toml` (cargo-audit or osv-scanner as fallbacks), all three lock files | vulnerable, unmaintained, unsound or yanked crate; licence or source outside policy | `make security-sca`, workflow `appsec` (weekly, release) |
+| SAST | semgrep with the repository rules (`automation/security/semgrep/`); Clippy restriction lints as a report | semgrep `ERROR` | `make security-sast`, workflow `appsec` (manual, release) |
+| SCA | cargo-deny per `deny.toml` (cargo-audit or osv-scanner as fallbacks), all three lock files | vulnerable, unmaintained, unsound or yanked crate; licence or source outside policy | `make security-sca`, workflow `appsec` (manual, release) |
 | Dynamic testing | cargo-fuzz on eight parser targets; hostile-IPC tests; systemd unit checks | crash or sanitizer error; test failure | `make security-fuzz`, `make security-dynamic`, workflow `fuzz` |
-| Dependency updates | manual (`cargo update -p <crate>`, action SHA bumps), prompted by the weekly SCA run | must pass the above | when needed |
+| Dependency updates | manual (`cargo update -p <crate>`, action SHA bumps), prompted by `make security-sca` or the release SCA run | must pass the above | when needed |
 
 Rules:
 

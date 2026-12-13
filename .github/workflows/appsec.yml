@@ -7,14 +7,11 @@
 
 name: appsec
 
-# Not on every push or pull request: weekly, on demand, and as a gate of
-# every release (release.yml calls it for each v* tag). Between runs, the
-# gitleaks hooks (`make install-hooks`) and `make security` cover changes.
+# Not on every push or pull request, and no scheduled run (to save Actions
+# minutes): on demand, and as a gate of every release (release.yml calls it
+# for each v* tag). Between runs, the gitleaks hooks (`make install-hooks`)
+# and `make security` cover changes.
 on:
-  schedule:
-    # Mondays 06:17 UTC: new advisories against unchanged lock files, and
-    # secrets or SAST findings that reached main during the week.
-    - cron: "17 6 * * 1"
   workflow_dispatch:
   # Called by release.yml for every v* tag.
   workflow_call:

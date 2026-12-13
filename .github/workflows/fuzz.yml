@@ -1,6 +1,7 @@
 # Coverage-guided fuzzing of the parsers that read untrusted input
 # (ADR 0013). Pull requests that touch parsing code replay the corpus; the
-# weekly run fuzzes every target for a few minutes. A crash is annotated on
+# manual run (workflow_dispatch; no scheduled run, to save Actions minutes)
+# fuzzes every target for a few minutes. A crash is annotated on
 # its target and listed in the job summary; the input is uploaded as an
 # artifact: turn it into a regression test before fixing it.
 
@@ -13,8 +14,6 @@ on:
       - "fuzz/**"
       - "Cargo.lock"
       - "automation/security/fuzz.sh"
-  schedule:
-    - cron: "41 3 * * 0"
   workflow_dispatch:
     inputs:
       seconds:
