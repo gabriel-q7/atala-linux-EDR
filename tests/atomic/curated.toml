@@ -12,14 +12,19 @@
 #
 # Fields
 #   guid            ART auto_generated_guid (stable identifier)
-#   technique       ATT&CK technique id
+#   technique       MITRE ATT&CK Enterprise technique id, as ART maps the atomic
+#                   at the pinned commit; names, tactics, links and the ATT&CK
+#                   release they were checked against: docs/08-testing-strategy.md,
+#                   "ATT&CK mapping of the curated atomics"
 #   test            1-based index of the test in the technique YAML (informative;
 #                   the GUID is authoritative)
 #   name            ART test name
 #   root            executor.elevation_required
 #   sensor_sources  Atala sensor sources that must be enabled for the
 #                   Phase 2 expectation ("network" is off by default)
-#   overrides       input arguments replacing ART defaults (no network, loopback)
+#   overrides       input arguments replacing ART defaults; network targets are
+#                   loopback or the guest test address 192.0.2.10 (TEST-NET-1,
+#                   added to lo inside the guest; nothing leaves it)
 #   expect_phase2   what Atala should show today (sensor events / inventory),
 #                   recorded before running
 #   expect_phase3   what `atala reconcile` should report on its next run
@@ -29,7 +34,8 @@
 #                   not yet run)
 #   expect_later    signal expected once later phases land
 #   serve           optional: a pinned directory the guest serves read-only on
-#                   http://127.0.0.1:8000/ while the atomic runs (loopback only)
+#                   http://192.0.2.10:8000/ (the test address) while the
+#                   atomic runs; started before the baseline snapshot
 #   role            "trigger"   should eventually raise an alert
 #                   "blind-spot" documents a known gap; a miss is expected
 #                   "control"   must never alert
@@ -46,6 +52,7 @@ license = "MIT"
 "atomics/T1003.008/T1003.008.yaml" = "1ffdbc515bca1ab79da13ca66fadc28a3bddce789eba7181f005c19970534ae9"
 "atomics/T1037.004/T1037.004.yaml" = "415af18586253b6696202bd8fb1b183addce98af01ff8de22bda0ce83f523aa5"
 "atomics/T1046/T1046.yaml" = "40c2823cc8652a360fe48c387e011160f00e200b1714181e4b497a93c0be2ba2"
+"atomics/T1048.003/T1048.003.yaml" = "ca4e21869f7376bfda4a63d747ffb138a843b8266bb959967c21536109f8c023"
 "atomics/T1053.002/T1053.002.yaml" = "dd73804755d7a3b02b562898f76cee110167ccb9796ae3066546f8c5555c0947"
 "atomics/T1053.003/T1053.003.yaml" = "4d80d0dfea7d7297aa32bd4a1937cbece61c96a77c28f7a22f8a3c529770319c"
 "atomics/T1053.006/T1053.006.yaml" = "fb7a8146d5428b8f4dafbcb8c62f638f0c6b3d34fbd0e0fa3fa8fbfe4696fbdf"
@@ -381,10 +388,10 @@ name = "Linux Download File and Run"
 root = false
 sensor_sources = ["process_exec", "network"]
 # Served inside the guest from the pinned atomics/T1105/src/atomic.sh.
-overrides = { remote_url = "http://127.0.0.1:8000/atomic.sh" }
+overrides = { remote_url = "http://192.0.2.10:8000/atomic.sh" }
 serve = "atomics/T1105/src"
-expect_phase2 = "exec of curl, TCP connect from curl to 127.0.0.1:8000, exec of chmod and bash"
-expect_phase4 = "nothing (loopback download; the script runs through bash and its path is an argument)"
+expect_phase2 = "exec of curl, TCP connect from curl to 192.0.2.10:8000 (scope public), exec of chmod and bash"
+expect_phase4 = "nothing (curl in /usr/bin connecting out matches no rule; the script runs through bash and its path is an argument)"
 expect_later = "Phase 4: download -> execute correlation (needs file events to link the file)"
 role = "trigger"
 
@@ -464,12 +471,28 @@ test = 1
 name = "Port Scan"
 root = false
 sensor_sources = ["network"]
-# Default host is 192.168.1.1; never scan anything but loopback.
-overrides = { host = "127.0.0.1" }
-expect_phase2 = "about 65,535 TCP connect attempts from bash; drop counters reported by `atala events sessions`"
-expect_phase4 = "nothing (loopback connections are excluded from network rules)"
+# Default host is 192.168.1.1; scan only the guest test address (on lo).
+# Run 2026-12-13: no alert (status check); the prediction below was wrong.
+# See ADR 0007, item 5: no path without process_exec, and a script's exec
+# path is the script, not bash.
+overrides = { host = "192.0.2.10" }
+expect_phase2 = "about 65,535 TCP connect attempts from bash to 192.0.2.10 (scope public); drop counters reported by `atala events sessions`"
+expect_phase4 = "network.shell-outbound: bash opens the connections itself through /dev/tcp; one alert, the subject is the bash binary, however many connects"
 expect_later = "Phase 6: event-storm evidence (bounded memory, drops counted at each stage)"
 role = "load"
+
+[[atomic]]
+guid = "3ea1f938-f80a-4305-9aa8-431bc4867313"
+technique = "T1048.003"
+test = 8
+name = "Python3 http.server"
+root = false
+sensor_sources = ["process_exec", "network"]
+overrides = {}
+expect_phase2 = "exec of python3 with cwd /tmp; listen on 0.0.0.0:9090 (scope unspecified) by /usr/bin/python3.13; killed after 10 s"
+expect_phase4 = "nothing (the listener runs from /usr/bin, not a user location, and is gone before the second inventory snapshot)"
+expect_later = "a short-lived listener started by a system interpreter is invisible to the rules"
+role = "blind-spot"
 
 [[atomic]]
 guid = "486e88ea-4f56-470f-9b57-3f4d73f39133"
@@ -537,7 +560,7 @@ reason = "rsync/scp/sftp atomics (also 3180f7d5, 83a49600, b9d22b9a, f564c297, 0
 [[excluded]]
 guid = "515942b0-a09f-4163-a7bb-22fefb6f185f"
 technique = "T1046"
-reason = "nmap SYN scan of a network range; 68e907da covers connect scans on loopback"
+reason = "nmap SYN scan of a network range; 68e907da covers connect scans on the guest test address"
 
 [[excluded]]
 guid = "c33f3d80-5f04-419b-a13a-854d1cbdbf3a"

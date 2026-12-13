@@ -7,8 +7,8 @@ This program only reads data: tests/atomic/curated.toml and the pinned ART
 files in a cache directory. It never executes anything from ART. It refuses
 to render an atomic unless it is allowlisted, not excluded, Linux, uses an
 `sh` or `bash` executor, has an elevation flag matching curated.toml, and its
-rendered commands pass a static lint (loopback-only network, no destructive
-commands).
+rendered commands pass a static lint (network targets limited to loopback
+and the guest's test address, no destructive commands).
 
 Run it isolated so nothing from the cache directory can be imported:
 
@@ -62,6 +62,13 @@ URL_RE = re.compile(r"\b[a-zA-Z][a-zA-Z0-9+.-]*://([^/\s:'\"]+)")
 DEVTCP_RE = re.compile(r"/dev/(?:tcp|udp)/([^/\s'\"]+)")
 IPV4_RE = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+# The guest's test address: TEST-NET-1 (RFC 5737, documentation only, never
+# routed). guest-run.sh adds it to `lo`, so traffic to it never leaves the
+# guest (which has no network device), yet Atala classifies it as a
+# non-loopback address and the network rules apply. Written to plan.env as
+# ART_TEST_ADDR; this is the only definition.
+TEST_ADDR = "192.0.2.10"
+ALLOWED_HOSTS = LOOPBACK_HOSTS | {TEST_ADDR}
 
 
 class Refused(Exception):
@@ -147,11 +154,11 @@ def lint(text):
     """Return a list of reasons the rendered text is refused."""
     reasons = [reason for reason, rx in DENY if re.search(rx, text)]
     for host in URL_RE.findall(text) + DEVTCP_RE.findall(text):
-        if host.lower() not in LOOPBACK_HOSTS:
-            reasons.append(f"non-loopback network target: {host}")
+        if host.lower() not in ALLOWED_HOSTS:
+            reasons.append(f"network target outside the guest: {host}")
     for ip in IPV4_RE.findall(text):
-        if not ip.startswith("127."):
-            reasons.append(f"non-loopback IPv4 address: {ip}")
+        if not ip.startswith("127.") and ip != TEST_ADDR:
+            reasons.append(f"IPv4 address outside the guest: {ip}")
     return sorted(set(reasons))
 
 
@@ -279,7 +286,8 @@ def render(cur, cache, out, guids, roles, guest_atomics):
             f"ART_ROOT={'1' if r['root'] else '0'}\n",
             f"ART_SOURCES={','.join(r['sensor_sources'])}\n",
             f"ART_SERVE={r['serve']}\n",
-            # Seconds the atomic may run. The loopback port scan ("load")
+            f"ART_TEST_ADDR={TEST_ADDR}\n",
+            # Seconds the atomic may run. The port scan ("load")
             # reaches about 90 ports/s in the guest: 65,535 ports need ~12 min.
             f"ART_BUDGET={900 if r['role'] == 'load' else 20}\n",
         ]))

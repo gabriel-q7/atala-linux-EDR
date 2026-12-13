@@ -9,7 +9,7 @@ false_positives = [
   "Installing or upgrading packages that ship units (reduced when the package database changed)",
   "Enabling or disabling services, or editing units with systemctl edit",
 ]
-attack = ["T1543.002"]
+attack = ["T1543.002", "T1053.006"]
 
 [match]
 source = "change"

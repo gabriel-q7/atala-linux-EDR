@@ -520,13 +520,7 @@ pub fn compile(origin: &str, toml_text: &str, home: Option<&str>) -> Result<Rule
     for fp in &f.false_positives {
         text(&mut e, "false_positives entry", fp, MAX_TEXT);
     }
-    if f.attack.len() > MAX_LIST
-        || f.attack.iter().any(|a| {
-            !(a.starts_with('T')
-                && a.len() <= 16
-                && a[1..].bytes().all(|b| b.is_ascii_digit() || b == b'.'))
-        })
-    {
+    if f.attack.len() > MAX_LIST || f.attack.iter().any(|a| !is_attack_id(a)) {
         e.push("'attack' entries must be ATT&CK technique ids such as T1543.002".into());
     }
     if f.score.package_activity > 0 || f.score.package_activity < -100 {
@@ -680,6 +674,20 @@ pub fn compile(origin: &str, toml_text: &str, home: Option<&str>) -> Result<Rule
     })
 }
 
+/// ATT&CK Enterprise technique id: `T` and four digits, optionally `.`
+/// and a three-digit sub-technique (`T1543`, `T1543.002`). The form only;
+/// whether the id exists is checked against the ATT&CK release named in
+/// docs/08-testing-strategy.md.
+fn is_attack_id(id: &str) -> bool {
+    let b = id.as_bytes();
+    let digits = |r: &[u8]| r.iter().all(u8::is_ascii_digit);
+    match b.len() {
+        5 => b[0] == b'T' && digits(&b[1..5]),
+        9 => b[0] == b'T' && digits(&b[1..5]) && b[5] == b'.' && digits(&b[6..9]),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -751,6 +759,32 @@ fields = { source = "event", kind = "process_exec", path = "/tmp/x" }
             "false_positives = []",
         );
         assert!(compile("t", &bad, Some("/h")).is_err());
+    }
+
+    #[test]
+    fn attack_ids_must_be_technique_ids() {
+        for ok in ["T1059", "T1543.002"] {
+            assert!(is_attack_id(ok), "{ok}");
+        }
+        for bad in [
+            "T1",
+            "T1.2.3",
+            "T15430",
+            "T1543.02",
+            "T1543.0021",
+            "t1543",
+            "TA0003",
+            "T1543.",
+            "",
+        ] {
+            assert!(!is_attack_id(bad), "{bad}");
+        }
+        let bad = GOOD.replace("attack = [\"T1059\"]", "attack = [\"T1059.4\"]");
+        assert!(
+            compile("t", &bad, Some("/h"))
+                .unwrap_err()
+                .contains("ATT&CK technique ids")
+        );
     }
 
     const EXCEPT: &str = r#"

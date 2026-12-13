@@ -8,16 +8,24 @@
 # the Docker-built guest rootfs has it), systemd-detect-virt says kvm, the
 # DMI vendor is QEMU, and the only network interface is lo.
 #
+# Test network: the guest has no network device. ART_TEST_ADDR (192.0.2.10,
+# TEST-NET-1, from art_render.py) is added to lo, so atomics can reach a
+# non-loopback address that Atala's network rules do not exclude, while
+# every packet stays inside the guest. The address must be in 192.0.2.0/24
+# and there must be no route other than the local ones.
+#
 # Layout (initramfs payload appended by run-atomics.sh):
 #   /opt/atala-art/plan.env      ART_GUID, ART_TECHNIQUE, ART_ROLE, ART_ROOT,
-#                                ART_SOURCES, ART_SERVE, ART_BUDGET
+#                                ART_SOURCES, ART_SERVE, ART_TEST_ADDR,
+#                                ART_BUDGET
 #   /opt/atala-art/attack.sh     rendered atomic (art_render.py)
 #   /opt/atala-art/prereq.sh     optional rendered prerequisites
 #   /opt/atala-art/atomics/      pinned ART files
 #   /opt/atala-art/bin/          atala, atala-sensor
 #
-# Sequence: prerequisites -> baseline (inventory snapshot --baseline,
-# reconcile) -> loopback HTTP server if ART_SERVE -> collector (uid 1000) and
+# Sequence: test address on lo -> prerequisites -> HTTP server on the test
+# address if ART_SERVE -> baseline (inventory snapshot --baseline,
+# reconcile) -> collector (uid 1000) and
 # sensor (root, drops to nobody) -> the atomic (root or uid 1000, under a
 # time budget) -> reconcile, snapshot, detect -> evidence sections.
 # ART cleanup commands are never run: the guest is discarded at poweroff.
@@ -61,6 +69,11 @@ grep -qw 'atala.art=1' /proc/cmdline || refuse "kernel command line lacks atala.
 # shellcheck source=/dev/null
 . "${art}/plan.env"
 budget="${ART_BUDGET:-20}"
+test_addr="${ART_TEST_ADDR:-}"
+case "${test_addr}" in
+  192.0.2.[0-9] | 192.0.2.[1-9][0-9] | 192.0.2.1[0-9][0-9] | 192.0.2.2[0-4][0-9] | 192.0.2.25[0-4]) ;;
+  *) refuse "ART_TEST_ADDR '${test_addr}' is not in 192.0.2.0/24" ;;
+esac
 
 # append_out <file>: copy a captured stream to the evidence port, ending
 # it with a newline so the next marker always starts a line (an atomic's
@@ -121,24 +134,31 @@ chmod 700 /run/user/1000
   echo "ATALA-ART-END-SECTION meta rc=0"
 } >>"${out}"
 
+# --- Test network ------------------------------------------------------------
+ip address add "${test_addr}/32" dev lo
+[ "$(ls /sys/class/net)" = lo ] || refuse "a network interface other than lo exists"
+[ -z "$(ip -4 route show table main)" ] || refuse "a route leaves the guest"
+section test-net ip -brief address show dev lo || true
+
 # --- Preparation (before the sensor: not part of the scenario) ---------------
 if [ -f "${art}/prereq.sh" ]; then
   section prereq as_atomic "${art}/prereq.sh" || true
 fi
-section baseline-snapshot as_cli atala inventory snapshot --baseline || true
-section baseline-reconcile as_cli atala reconcile || true
-
+# Started before the baseline so its listener is part of it and is never
+# reported as new.
 server=""
 if [ -n "${ART_SERVE:-}" ]; then
   setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs \
-    python3 -m http.server --bind 127.0.0.1 --directory "${art}/${ART_SERVE}" 8000 \
+    python3 -m http.server --bind "${test_addr}" --directory "${art}/${ART_SERVE}" 8000 \
     >/dev/null 2>&1 &
   server=$!
   for _ in $(seq 50); do
-    if (exec 3<>/dev/tcp/127.0.0.1/8000) 2>/dev/null; then break; fi
+    if (exec 3<>"/dev/tcp/${test_addr}/8000") 2>/dev/null; then break; fi
     sleep 0.1
   done
 fi
+section baseline-snapshot as_cli atala inventory snapshot --baseline || true
+section baseline-reconcile as_cli atala reconcile || true
 
 # --- Collection --------------------------------------------------------------
 sock=/run/user/1000/atala/sensor.sock

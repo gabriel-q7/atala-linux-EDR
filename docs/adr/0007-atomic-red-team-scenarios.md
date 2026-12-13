@@ -15,7 +15,7 @@ evaluation ([07-detection-strategy.md](../07-detection-strategy.md)
 
 [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) (ART,
 MIT licence, Red Canary) is a public library of small tests ("atomics")
-mapped to MITRE ATT&CK techniques. Each atomic is YAML: supported
+mapped to [MITRE ATT&CK®](https://attack.mitre.org/) Enterprise techniques. Each atomic is YAML: supported
 platforms, input arguments with defaults, optional prerequisite commands,
 an executor (`sh`, `bash`, …), whether it needs root, and a cleanup
 command. Each has a stable `auto_generated_guid`.
@@ -71,7 +71,13 @@ scenarios under these rules:
   pointing to a loopback HTTP server inside the guest that serves the pinned
   ART payload file. Network-scanning atomics are overridden to `127.0.0.1`.
   Packages the atomics need are installed when the guest root filesystem
-  is built (see below), never while an atomic runs.
+  is built (see below), never while an atomic runs. *Amended 2026-12-13:*
+  network rules ignore loopback, so the guest also adds the test address
+  `192.0.2.10/32` (TEST-NET-1, RFC 5737, never routed) to `lo`. Download
+  and scan overrides may target it; the server listens on it. Traffic still
+  never leaves the guest, which has no network device and no route besides
+  the local ones (the guest runner refuses otherwise), and the lint refuses
+  any other address.
 - **Disposable VM only**, a fresh guest for each atomic. ART cleanup
   commands are not relied on. *Amended 2026-12-12:* instead of a qcow2
   image with snapshot and revert, the guest root filesystem is built with
@@ -92,6 +98,13 @@ scenarios under these rules:
   which Atala signal should appear (inventory change, event, later a rule
   id) or that it is a known blind spot. Results use the existing evidence
   format (expected vs. actual, status derived, SHA-256 manifest).
+- **ATT&CK references**: an atomic's technique is ART's mapping at the
+  pinned commit. Documents cite ids with their ATT&CK name and a link to
+  attack.mitre.org, checked against one named ATT&CK Enterprise release
+  (the mapping table in
+  [08-testing-strategy.md](../08-testing-strategy.md), currently v20.1),
+  and carry MITRE's trademark notice. Upgrading the ART pin or the ATT&CK
+  release means re-checking every id.
 - **Reporting**: results are reported only for the listed atomics, never as
   an overall ATT&CK coverage or detection rate.
 - Discovery atomics (`uname`, `hostname`) are used as **controls that must
@@ -196,5 +209,22 @@ SHA-256 digests before rendering.
      journal); rerun alone, it passed (`results/atomic/20261213T230311Z-run/`).
      Do not let the host sleep during a run: the guest's duration timers
      expire on resume.
-5. Promote this ADR to Accepted: the first full evidence-backed run exists;
+5. Test network, 2026-12-13: the guest adds `192.0.2.10/32` to `lo` (see
+   the decision above). Runs: T1105 #27, T1048.003 #8 (new blind spot),
+   T1136.001 #1 and both controls in
+   `results/atomic/20261213T230959Z-run/`, as predicted; curl's connect is
+   recorded to `192.0.2.10` (scope `public`). Port scan against the test
+   address in `results/atomic/20261213T231347Z-run/` (manifest verified):
+   65,535 events stored, no drop at any stage, but **no alert**, although
+   `network.shell-outbound` was predicted. Two causes, both recorded and
+   not tuned:
+   - The atomic's `sensor_sources` is `network` only. Without exec events a
+     connect has no program path, so the rule's `name` field is never set.
+   - Even with exec events, the exec path of a shell script is the script
+     (`/opt/atala-art/attack.sh`, as in the rc.local run), not the shell;
+     the interpreter is not recorded. `network.shell-outbound` therefore
+     catches `bash -c '… /dev/tcp/…'` but not a shell script that opens
+     `/dev/tcp` itself. Closing this needs the interpreter of a script
+     exec (or `comm`) as a field; until then it is a blind spot.
+6. Promote this ADR to Accepted: the first full evidence-backed run exists;
    left to the maintainer after reviewing the findings above.

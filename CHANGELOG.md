@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added — test network in the ART guest (ADR 0007)
+
+- The guest runner adds `192.0.2.10/32` (TEST-NET-1, RFC 5737) to `lo`, so
+  atomics reach an address Atala classifies as `public` while no packet
+  leaves the guest (no network device; the runner refuses any route other
+  than the local ones, and an address outside `192.0.2.0/24`). The
+  renderer's lint accepts loopback and this address only.
+- T1046 port scan now targets the test address; T1105 downloads from
+  `http://192.0.2.10:8000/`. The scan was predicted to raise
+  `network.shell-outbound` and did not: a script's exec path is the script,
+  not the shell, and the atomic collects network events only. Recorded as
+  a blind spot in ADR 0007, not tuned.
+  The `serve` HTTP server listens on the test address and starts before the
+  baseline snapshot, so it is never reported as a new listener.
+- New blind-spot atomic T1048.003 #8 (`python3 -m http.server` for 10 s).
+- The guest image installs `iproute2`.
+
+### Added — MITRE ATT&CK references for the curated atomics
+
+- `docs/08-testing-strategy.md` maps every technique a curated atomic
+  exercises or a rule names to its ATT&CK name, tactics, link, the rules
+  that name it and the alerts the atomics raised. Ids were checked against
+  ATT&CK Enterprise v20.1 (STIX bundle): all exist, none is deprecated or
+  revoked, all list Linux. MITRE trademark notice added.
+- `rules/README.md` explains how to choose and check `attack` ids.
+- Run summaries print each atomic's technique id and attack.mitre.org link,
+  plus the trademark notice.
+- `persistence.system-systemd-unit`, `persistence.user-systemd-unit` and
+  `baseline.new-enabled-service` also name T1053.006 (Systemd Timers):
+  timer units are units, and the T1053.006 atomic raises them.
+
+### Changed — stricter `attack` id check
+
+- Rule loading now accepts only `Tnnnn` or `Tnnnn.nnn` in `attack`; it
+  previously accepted any `T` followed by digits and dots (`T1.2.3`).
+
 ### Added — 12 more curated ART atomics (ADR 0007)
 
 - `tests/atomic/curated.toml` lists 31 atomics (was 19): a UID/GID 0

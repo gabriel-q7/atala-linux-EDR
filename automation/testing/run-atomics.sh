@@ -10,13 +10,15 @@
 # data into results/atomic/cache/<commit>/, check each against the SHA-256
 # in curated.toml, and render each selected atomic into a plain script
 # (art_render.py refuses non-allowlisted, excluded, non-Linux or non-sh/bash
-# atomics, and commands that reach a non-loopback address or look
-# destructive). --render-only stops here.
+# atomics, and commands that reach an address other than loopback and the
+# guest's test address, or look destructive). --render-only stops here.
 #
 # Guest side: one KVM boot per atomic. The guest is the Docker-built Debian
 # root filesystem (build-art-rootfs.sh) booted as an initramfs with the host
 # kernel and systemd as init: RAM only, no disk, no network device
-# (-nic none), QEMU seccomp sandbox. Each boot starts from the same clean
+# (-nic none), QEMU seccomp sandbox. The guest adds a test address
+# (192.0.2.10, TEST-NET-1) to lo, so network rules can be exercised
+# without any packet leaving it. Each boot starts from the same clean
 # filesystem, so nothing an atomic changes survives it; ART cleanup commands
 # are never run. A second initramfs appended per atomic carries the rendered
 # script, the pinned ART files, atala, atala-sensor and
@@ -281,8 +283,18 @@ jq -s '.' "${out}"/*/result.json >"${out}/results.json"
   printf 'Atala ART run %s\n' "$(utc_iso)"
   printf 'Atomic Red Team (c) Red Canary, MIT licence; %s at %s\n' "$(jq -r .repository "${out}/index.json")" "${commit}"
   printf 'kernel=%s rootfs=%s\nsensor=%s\n' "${kernel}" "${rootfs}" "$("${sensor}" version)"
+  printf 'Technique ids are MITRE ATT&CK(R) Enterprise ids as ART maps them at that commit;\n'
+  printf 'names, tactics and links: docs/08-testing-strategy.md, "ATT&CK mapping".\n'
+  printf 'MITRE ATT&CK and ATT&CK are registered trademarks of The MITRE Corporation.\n'
   printf 'Results for the listed atomics only; not an ATT&CK coverage or detection rate.\n\n'
-  jq -r '.[] | [.status, .role, .guid, ("expected=" + (.expected_rules | join(","))), ("actual=" + (.actual_rules | join(",")))] | @tsv' "${out}/results.json"
+  # Each row ends with the technique's page on attack.mitre.org
+  # (T1136.001 -> /techniques/T1136/001/).
+  jq -r --slurpfile idx "${out}/index.json" '
+    ($idx[0].atomics | map({key: .guid, value: .technique}) | from_entries) as $tech
+    | .[] | ($tech[.guid] // "?") as $t
+    | [.status, .role, .guid, $t, ("expected=" + (.expected_rules | join(","))),
+       ("actual=" + (.actual_rules | join(","))),
+       ("https://attack.mitre.org/techniques/" + ($t | gsub("\\."; "/")) + "/")] | @tsv' "${out}/results.json"
 } >"${out}/summary.txt"
 "${ATALA_ROOT}/automation/evidence/generate-manifest.sh" "${out}" >/dev/null
 

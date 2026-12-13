@@ -34,7 +34,7 @@ category = "persistence"              # process | network | persistence | filesy
 description = "What was observed."
 rationale = "Why it matters."
 false_positives = ["What is normal"]  # at least one; shown with every alert
-attack = ["T1547.013"]                # optional MITRE ATT&CK ids
+attack = ["T1547.013"]                # optional MITRE ATT&CK ids (see below)
 
 [match]
 source = "change"                     # event | change | baseline
@@ -78,6 +78,30 @@ Correlation rules use `kind = "correlation"`, `category = "correlation"`, a
 `[sequence]` table (`steps` with two rule ids or prefixes ending in `*`,
 `within_s`, optional `ordered` and `join`), and `score.bonus`. Their tests
 give two `signals`.
+
+### ATT&CK ids
+
+`attack` lists [MITRE ATT&CK®](https://attack.mitre.org/) Enterprise
+technique ids, which `atala rules show` and alerts display.
+
+- Use the most specific id that fits: the sub-technique
+  (`T1543.002`, Systemd Service) when the rule targets it, the technique
+  (`T1543`) only when the rule spans several sub-techniques.
+- List every technique the rule is meant to catch, and only those. An id
+  states intent; it is not evidence that the rule detects the technique.
+  Evidence comes from scenarios, such as the curated atomics in
+  [docs/08-testing-strategy.md](../docs/08-testing-strategy.md) ("ATT&CK
+  mapping of the curated atomics").
+- The id must exist in the ATT&CK release named there (currently v20.1),
+  not be deprecated or revoked, and list the Linux platform. Look it up on
+  `https://attack.mitre.org/techniques/T1543/002/` (a dot in the id becomes
+  a slash), and update the mapping table in the same change.
+- The loader checks the form only (`T` and four digits, optionally `.` and
+  three digits; tactic ids such as `TA0003` are refused), not that the id
+  exists.
+
+MITRE ATT&CK® and ATT&CK® are registered trademarks of The MITRE
+Corporation.
 
 ### Fields
 

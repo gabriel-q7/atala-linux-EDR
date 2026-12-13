@@ -10,7 +10,7 @@ false_positives = [
   "Installing packages whose services are enabled by default",
   "Enabling a service yourself",
 ]
-attack = ["T1543.002"]
+attack = ["T1543.002", "T1053.006"]
 
 [match]
 source = "baseline"
