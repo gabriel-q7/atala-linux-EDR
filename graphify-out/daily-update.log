@@ -26,3 +26,17 @@ Updating code graph in . (no LLM needed)...
 Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
 Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
 === ok
+=== 2026-12-13 17:34:10 graphify update .
+Updating code graph in . (no LLM needed)...
+[graphify watch] 67 file(s) not classified (no supported extension or shebang), skipped: .gitignore, .gitleaks.toml, Dockerfile, LICENSE, Makefile, PKGBUILD (+61 more)
+[graphify watch] warning: 67 of 235 files seen (29%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
+[graphify watch] Incremental: re-extracting 109 of 168 scanned files that changed since the last build.
+  AST cache: 20/112 files served from cache (17%); 92 to extract
+  AST extraction: 92/92 uncached files (100%) [2 workers]
+  warning: 15 code file(s) yielded no symbols (0.01 MB) — a data file, or source this extractor models no symbols for: cmd/atala/Cargo.toml, fuzz/Cargo.toml, fuzz/fuzz_targets/config.rs, fuzz/fuzz_targets/dbus.rs, fuzz/fuzz_targets/frame.rs (+10 more)
+[graphify watch] community set changed since labeling (0 saved labels, 148 communities now; renamed 40 community(ies) by their hub). Run `graphify label` to refresh names with the LLM.
+[graphify watch] Rebuilt: 2609 nodes, 5485 edges, 148 communities
+[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out
+Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
+Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
+=== ok
