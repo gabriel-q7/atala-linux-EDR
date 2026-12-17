@@ -40,3 +40,31 @@ Updating code graph in . (no LLM needed)...
 Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
 Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
 === ok
+=== 2026-12-14 08:30:17 graphify update .
+Updating code graph in . (no LLM needed)...
+[graphify watch] 67 file(s) not classified (no supported extension or shebang), skipped: .gitignore, .gitleaks.toml, Dockerfile, LICENSE, Makefile, PKGBUILD (+61 more)
+[graphify watch] warning: 67 of 235 files seen (29%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
+[graphify watch] Incremental: re-extracting 22 of 168 scanned files that changed since the last build.
+  AST cache: 36/58 files served from cache (62%); 22 to extract
+[graphify watch] community set changed since labeling (0 saved labels, 158 communities now; renamed 9 community(ies) by their hub). Run `graphify label` to refresh names with the LLM.
+[graphify watch] Rebuilt: 2629 nodes, 5545 edges, 158 communities
+[graphify watch] graph.json, graph.html and GRAPH_REPORT.md updated in graphify-out
+Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
+Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
+=== ok
+=== 2026-12-16 21:15:37 graphify update .
+Updating code graph in . (no LLM needed)...
+[graphify watch] 67 file(s) not classified (no supported extension or shebang), skipped: .gitignore, .gitleaks.toml, Dockerfile, LICENSE, Makefile, PKGBUILD (+61 more)
+[graphify watch] warning: 67 of 235 files seen (29%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
+[graphify watch] Incremental: none of the 168 scanned files differ from the last build.
+Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
+Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
+=== ok
+=== 2026-12-17 08:12:57 graphify update .
+Updating code graph in . (no LLM needed)...
+[graphify watch] 68 file(s) not classified (no supported extension or shebang), skipped: .gitignore, .gitleaks.toml, Dockerfile, LICENSE, Makefile, PKGBUILD (+62 more)
+[graphify watch] warning: 68 of 236 files seen (29%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
+[graphify watch] Incremental: none of the 168 scanned files differ from the last build.
+Code graph updated. For doc/paper/image changes run /graphify --update in your AI assistant.
+Tip: set GEMINI_API_KEY or GOOGLE_API_KEY to use Gemini for semantic extraction.
+=== ok
