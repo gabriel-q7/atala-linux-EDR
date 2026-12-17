@@ -470,11 +470,12 @@ technique = "T1046"
 test = 1
 name = "Port Scan"
 root = false
-sensor_sources = ["network"]
+sensor_sources = ["process_exec", "network"]
 # Default host is 192.168.1.1; scan only the guest test address (on lo).
 # Run 2026-12-13: no alert (status check); the prediction below was wrong.
 # See ADR 0007, item 5: no path without process_exec, and a script's exec
-# path is the script, not bash.
+# path is the script, not bash. Fixed 2026-12-13: process_exec added below,
+# and the rule also matches the script's interpreter.
 overrides = { host = "192.0.2.10" }
 expect_phase2 = "about 65,535 TCP connect attempts from bash to 192.0.2.10 (scope public); drop counters reported by `atala events sessions`"
 expect_phase4 = "network.shell-outbound: bash opens the connections itself through /dev/tcp; one alert, the subject is the bash binary, however many connects"

@@ -40,7 +40,7 @@ window. It is `false` in [configs/atala.example.toml](../configs/atala.example.t
 | Data | Purpose | Phase |
 |---|---|---|
 | Process metadata: PID, PPID, UID, `comm` name, state, executable path, start time | Process trees, exec-from-temp detection | 1 **[Implemented]** |
-| Exec events: time, PID, thread ID, PPID (and how it was determined), UID, GID, `comm`, the executable path passed to `execve` (first 256 bytes) and, when that path is relative or a file descriptor, the program path the collector resolves from `/proc/<pid>/cwd` or `/proc/<pid>/exe` (the user's own processes only). No arguments, no environment | Process trees, exec-from-temp detection | 2 **[Implemented]** |
+| Exec events: time, PID, thread ID, PPID (and how it was determined), UID, GID, `comm`, the executable path passed to `execve` (first 256 bytes) and, when that path is relative or a file descriptor, the program path the collector resolves from `/proc/<pid>/cwd` or `/proc/<pid>/exe`; for a script run directly, its interpreter's path from `/proc/<pid>/exe` (both for the user's own processes only). No arguments, no environment, no file contents | Process trees, exec-from-temp detection | 2 **[Implemented]** |
 | Exit events: time, PID, PPID, UID, GID, `comm` (no exit code) | Process lifetimes | 2 **[Implemented]** |
 | Network events: TCP connect attempts and listens with local/remote address and port, and the process fields above. No payloads, no DNS names, no UDP | Unusual connection / new listener detection | 2 **[Implemented]** |
 | Sensor sessions: start/end time, sensor version, sources, kernel capability report, drop counters | Showing blind spots | 2 **[Implemented]** |

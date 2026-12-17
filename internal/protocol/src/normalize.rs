@@ -104,6 +104,7 @@ impl Normalizer {
                 // marked incomplete; the collector may resolve it.
                 path_truncated: r.flags & (flag::PATH_TRUNCATED | flag::PATH_ERROR) != 0,
                 resolved_path: None,
+                interpreter: None,
             },
             kind::EXIT => EventData::ProcessExit {},
             kind::INET_STATE => net_data(r)?,

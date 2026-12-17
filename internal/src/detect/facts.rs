@@ -87,7 +87,8 @@ pub fn ip_scope(ip: IpAddr) -> &'static str {
 /// sensor session (PIDs are only meaningful within one session).
 #[derive(Debug, Default)]
 pub struct Lineage {
-    paths: HashMap<(i64, u32), String>,
+    /// Program path and, for a script, its interpreter.
+    paths: HashMap<(i64, u32), (String, Option<String>)>,
 }
 
 /// Most processes remembered; beyond this, lineage is cleared and rebuilt.
@@ -101,7 +102,8 @@ impl Lineage {
                     self.paths.clear();
                 }
                 if let Some((path, _)) = exec_path(&e.data) {
-                    self.paths.insert((session, e.process.pid), path);
+                    self.paths
+                        .insert((session, e.process.pid), (path, exec_interpreter(&e.data)));
                 }
             }
             EventData::ProcessExit {} => {
@@ -112,7 +114,25 @@ impl Lineage {
     }
 
     pub fn path_of(&self, session: i64, pid: u32) -> Option<&str> {
-        self.paths.get(&(session, pid)).map(String::as_str)
+        self.paths.get(&(session, pid)).map(|(p, _)| p.as_str())
+    }
+
+    /// The interpreter of the process's program when it is a script.
+    pub fn interpreter_of(&self, session: i64, pid: u32) -> Option<&str> {
+        self.paths
+            .get(&(session, pid))
+            .and_then(|(_, i)| i.as_deref())
+    }
+}
+
+/// The interpreter the collector recorded for a script exec, normalized.
+pub fn exec_interpreter(data: &EventData) -> Option<String> {
+    match data {
+        EventData::ProcessExec {
+            interpreter: Some(i),
+            ..
+        } => Some(normalize_path(i)),
+        _ => None,
     }
 }
 
@@ -219,22 +239,42 @@ pub fn event_fact(
             if unresolved {
                 f.insert("path_unresolved".into(), "true".into());
             }
-            Some(path)
+            Some((path, exec_interpreter(&e.data)))
         }
-        _ => match lineage.path_of(session, p.pid) {
-            Some(path) => Some(path.to_owned()),
-            // Forked during this session without an exec of its own: it
-            // still runs its parent's program.
-            None if p.parent_source == atala_protocol::event::ParentSource::Fork => {
-                let inherited = p.ppid.and_then(|pp| lineage.path_of(session, pp));
-                if inherited.is_some() {
-                    f.insert("path_inherited".into(), "true".into());
+        _ => {
+            let program = |pid: u32| {
+                lineage.path_of(session, pid).map(|path| {
+                    (
+                        path.to_owned(),
+                        lineage.interpreter_of(session, pid).map(str::to_owned),
+                    )
+                })
+            };
+            match program(p.pid) {
+                Some(own) => Some(own),
+                // Forked during this session without an exec of its own: it
+                // still runs its parent's program.
+                None if p.parent_source == atala_protocol::event::ParentSource::Fork => {
+                    let inherited = p.ppid.and_then(program);
+                    if inherited.is_some() {
+                        f.insert("path_inherited".into(), "true".into());
+                    }
+                    inherited
                 }
-                inherited.map(str::to_owned)
+                None => None,
             }
-            None => None,
-        },
+        }
     };
+    let (path, interpreter) = match path {
+        Some((path, interpreter)) => (Some(path), interpreter),
+        None => (None, None),
+    };
+    if let Some(i) = &interpreter {
+        f.insert("interpreter".into(), i.clone());
+        if let Some(n) = file_name(i) {
+            f.insert("interpreter_name".into(), n.to_owned());
+        }
+    }
     if let Some(path) = &path {
         put_path(&mut f, "", path);
         if let Some((verdict, package)) = integrity_of(exe, path) {
@@ -533,6 +573,7 @@ mod tests {
             path: path.into(),
             path_truncated: false,
             resolved_path: resolved.map(Into::into),
+            interpreter: None,
         }
     }
 
@@ -610,6 +651,7 @@ mod tests {
                     path: "/usr/bin/firefox".into(),
                     path_truncated: false,
                     resolved_path: None,
+                    interpreter: None,
                 },
             ),
             &mut l,
@@ -627,6 +669,7 @@ mod tests {
                     path: "/usr/bin/bash".into(),
                     path_truncated: false,
                     resolved_path: None,
+                    interpreter: None,
                 },
             ),
             &mut l,
@@ -648,6 +691,7 @@ mod tests {
                     path: "/usr/bin/sh".into(),
                     path_truncated: false,
                     resolved_path: None,
+                    interpreter: None,
                 },
             ),
             &mut l,
@@ -677,6 +721,49 @@ mod tests {
         assert_eq!(ip_scope("::ffff:127.0.0.1".parse().unwrap()), "loopback");
         assert_eq!(ip_scope("fd00::1".parse().unwrap()), "private");
         assert_eq!(ip_scope("0.0.0.0".parse().unwrap()), "unspecified");
+    }
+
+    #[test]
+    fn script_interpreter_follows_the_process_and_its_forks() {
+        let mut l = Lineage::default();
+        let exe = ExecutableState::default();
+        let script = event_fact(
+            1,
+            7,
+            &ev(
+                20,
+                1,
+                EventData::ProcessExec {
+                    path: "/home/u/scan.sh".into(),
+                    path_truncated: false,
+                    resolved_path: None,
+                    interpreter: Some("/usr/bin/bash".into()),
+                },
+            ),
+            &mut l,
+            &exe,
+        );
+        assert_eq!(script.get("name"), Some("scan.sh"));
+        assert_eq!(script.get("interpreter"), Some("/usr/bin/bash"));
+        assert_eq!(script.get("interpreter_name"), Some("bash"));
+        let connect = || EventData::NetConnect {
+            local_addr: "192.0.2.10".parse().unwrap(),
+            local_port: 0,
+            remote_addr: "192.0.2.10".parse().unwrap(),
+            remote_port: 80,
+        };
+        // The script's own connection, then one from a forked subshell.
+        let own = event_fact(2, 7, &ev(20, 1, connect()), &mut l, &exe);
+        assert_eq!(own.get("interpreter_name"), Some("bash"));
+        let sub = event_fact(3, 7, &ev(21, 20, connect()), &mut l, &exe);
+        assert_eq!(sub.get("path"), Some("/home/u/scan.sh"));
+        assert_eq!(sub.get("path_inherited"), Some("true"));
+        assert_eq!(sub.get("interpreter_name"), Some("bash"));
+        // A later exec of a binary replaces the program and its interpreter.
+        event_fact(4, 7, &ev(20, 1, exec("/usr/bin/curl", None)), &mut l, &exe);
+        let after = event_fact(5, 7, &ev(20, 1, connect()), &mut l, &exe);
+        assert_eq!(after.get("name"), Some("curl"));
+        assert_eq!(after.get("interpreter"), None);
     }
 
     fn recs(items: &[(&str, &str, &str)]) -> SnapshotRecords {

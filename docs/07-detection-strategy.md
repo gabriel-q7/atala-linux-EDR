@@ -75,6 +75,12 @@ records, the rule's rationale and its documented benign causes.
   for correlation.
 - Evaluation runs when `atala detect` or `atala reconcile` runs, not in real
   time.
+- A burst of matches costs about one pass: correlation looks up partners
+  only among signals that can fill the other step, grouped by the `join`
+  fields, and an alert updated many times in one run is written once. A
+  synthetic storm of 58,000 `network.shell-outbound` matches took about
+  6 s on a debug build (it did not finish in 10 minutes before the fix;
+  2026-12-13).
 - Desktop notifications announce new high alerts by default, and new alerts
   at or above `alerts.notify_min_severity` when
   `alerts.desktop_notifications` is on. A high alert whose match count grows
@@ -94,8 +100,18 @@ records, the rule's rationale and its documented benign causes.
 - There are no file-write or file-open events, so "download → chmod →
   execute" cannot be linked through the file. Persistence changes are seen
   at the next reconciliation and timed by it.
-- Interpreted code appears as the interpreter. Command lines are not
-  collected, for privacy.
+- Code passed to an interpreter (`bash x.sh`, `python3 x.py`) appears as
+  the interpreter: the script path is an argument, and command lines are
+  not collected, for privacy. A script run directly (`./x.sh`, `#!` line)
+  appears as the script; the collector records its interpreter from
+  `/proc/<pid>/exe` (`interpreter`, `interpreter_name`), and lineage
+  carries it to later events of that process and its forks, so
+  `network.shell-outbound` also matches a shell script that opens
+  `/dev/tcp` itself. Like path resolution, this works for the collector
+  user's own processes only (a root script is not covered), and it is
+  read after the exec: a process that has already exec'd again reports
+  its new program. The interpreter is set only when `exe` differs from
+  the program path with its symbolic links resolved.
 - A process's parent is known only if the parent was exec'd during the same
   sensor session.
 - The kernel reports the path given to `execve`, which can be relative

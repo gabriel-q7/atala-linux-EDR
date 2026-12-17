@@ -1,11 +1,13 @@
 id = "network.shell-outbound"
 title = "Shell opened a network connection"
 category = "network"
-description = "A command shell itself opened a TCP connection to a non-loopback address."
+description = "A command shell, or a shell script run by one, itself opened a TCP connection to a non-loopback address."
 rationale = """
 Shells rarely open sockets themselves. Bash's /dev/tcp redirection and
 similar tricks are a common way to start a reverse shell without dropping a
-binary."""
+binary. A script that opens /dev/tcp itself runs as the script's path, so
+the shell is matched as its interpreter too (known for the collector
+user's own processes only)."""
 false_positives = [
   "Scripts that use bash /dev/tcp for health checks or simple downloads",
 ]
@@ -13,9 +15,10 @@ attack = ["T1059.004"]
 
 [match]
 source = "event"
-all = [
-  { field = "kind", in = ["net_connect"] },
+all = [ { field = "kind", in = ["net_connect"] } ]
+any = [
   { field = "name", in = ["sh", "bash", "dash", "zsh", "ksh", "mksh", "busybox"] },
+  { field = "interpreter_name", in = ["sh", "bash", "dash", "zsh", "ksh", "mksh", "busybox"] },
 ]
 none = [ { field = "remote_scope", in = ["loopback"] } ]
 
@@ -36,3 +39,18 @@ fields = { kind = "net_connect", path = "/usr/bin/curl", name = "curl", remote_s
 name = "bash to loopback"
 expect = false
 fields = { kind = "net_connect", path = "/usr/bin/bash", name = "bash", remote_scope = "loopback" }
+
+[[test]]
+name = "shell script opens /dev/tcp itself"
+expect = true
+fields = { kind = "net_connect", path = "/home/u/scan.sh", name = "scan.sh", interpreter = "/usr/bin/bash", interpreter_name = "bash", remote_scope = "public" }
+
+[[test]]
+name = "python script connects out"
+expect = false
+fields = { kind = "net_connect", path = "/home/u/fetch.py", name = "fetch.py", interpreter = "/usr/bin/python3.13", interpreter_name = "python3.13", remote_scope = "public" }
+
+[[test]]
+name = "shell script to loopback"
+expect = false
+fields = { kind = "net_connect", path = "/home/u/scan.sh", name = "scan.sh", interpreter = "/usr/bin/bash", interpreter_name = "bash", remote_scope = "loopback" }

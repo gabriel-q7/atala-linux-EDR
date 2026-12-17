@@ -476,6 +476,7 @@ pub(crate) mod tests {
                     path: "/usr/bin/true".into(),
                     path_truncated: false,
                     resolved_path: None,
+                    interpreter: None,
                 },
             },
         }
@@ -554,6 +555,7 @@ pub(crate) mod tests {
             path: p.into(),
             path_truncated: false,
             resolved_path: None,
+            interpreter: None,
         };
         let connect = EventData::NetConnect {
             local_addr: "10.0.0.2".parse().unwrap(),

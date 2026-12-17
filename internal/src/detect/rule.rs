@@ -35,6 +35,8 @@ pub const EVENT_FIELDS: &[&str] = &[
     "path_raw",
     "path_unresolved",
     "path_inherited",
+    "interpreter",
+    "interpreter_name",
     "parent_path",
     "parent_name",
     "integrity",

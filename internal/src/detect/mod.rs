@@ -20,7 +20,7 @@ pub mod rule;
 pub mod run;
 pub mod scenario;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -358,6 +358,41 @@ fn signal_key(s: &Signal) -> (String, String) {
     (s.rule_id.clone(), s.fact.reference.clone())
 }
 
+fn same_signal(a: &Signal, b: &Signal) -> bool {
+    a.rule_id == b.rule_id && a.fact.reference == b.fact.reference
+}
+
+/// Candidate partners for one step of a sequence: the signals matching the
+/// step, grouped by their `join` values (a signal lacking one can never
+/// join). Built once per rule and direction, so a burst of signals on one
+/// step costs one pass instead of a pass per signal; the order of `all` is
+/// kept within each group.
+struct Partners<'a> {
+    by_join: HashMap<Vec<&'a str>, Vec<&'a Signal>>,
+}
+
+impl<'a> Partners<'a> {
+    fn new(step: &str, join: &[String], all: &[&'a Signal]) -> Self {
+        let mut by_join: HashMap<Vec<&'a str>, Vec<&'a Signal>> = HashMap::new();
+        for &s in all.iter().filter(|s| step_matches(step, &s.rule_id)) {
+            if let Some(key) = join_key(join, s) {
+                by_join.entry(key).or_default().push(s);
+            }
+        }
+        Self { by_join }
+    }
+
+    fn of(&self, join: &[String], a: &'a Signal) -> &[&'a Signal] {
+        join_key(join, a)
+            .and_then(|k| self.by_join.get(&k))
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+fn join_key<'s>(join: &[String], s: &'s Signal) -> Option<Vec<&'s str>> {
+    join.iter().map(|f| s.fact.get(f)).collect()
+}
+
 fn correlate_rule(r: &Rule, new: &[Signal], prior: &[Signal]) -> (Vec<Detection>, usize) {
     let Some(seq) = &r.sequence else {
         return (Vec::new(), 0);
@@ -370,13 +405,18 @@ fn correlate_rule(r: &Rule, new: &[Signal], prior: &[Signal]) -> (Vec<Detection>
         .chain(prior)
         .filter(|s| !s.suppressed())
         .collect();
+    // partners[mine]: signals that can fill the other step.
+    let partners = [
+        Partners::new(&seq.steps[1], &seq.join, &all),
+        Partners::new(&seq.steps[0], &seq.join, &all),
+    ];
     for a in new.iter().filter(|s| !s.suppressed()) {
-        for (mine, other) in [(0usize, 1usize), (1, 0)] {
+        for mine in [0usize, 1] {
             if !step_matches(&seq.steps[mine], &a.rule_id) {
                 continue;
             }
-            for &b in &all {
-                if signal_key(a) == signal_key(b) || !step_matches(&seq.steps[other], &b.rule_id) {
+            for &b in partners[mine].of(&seq.join, a) {
+                if same_signal(a, b) {
                     continue;
                 }
                 let (first, second) = if mine == 0 { (a, b) } else { (b, a) };

@@ -461,96 +461,134 @@ impl Store {
             }
         }
         let (mut new_alerts, mut updated_alerts) = (Vec::new(), Vec::new());
+        // Alerts touched in this run, by (rule, subject): the newest alert of
+        // that key, kept in memory and written once at the end, so a burst
+        // of detections on one alert costs one UPDATE instead of one per
+        // detection. The newest alert is the one the query below returns, so
+        // deduplication is unchanged.
+        let mut open: HashMap<(String, String), OpenAlert> = HashMap::new();
         for d in detections {
             let since = to_i64(d.time.saturating_sub(dedup_window_s));
-            let existing: Option<(i64, String, i64, i64, i64, i64)> = tx
-                .query_row(
-                    "SELECT id, data, count, score, first_seen, last_seen FROM alerts \
-                     WHERE rule_id = ?1 AND subject = ?2 AND last_seen >= ?3 \
-                     ORDER BY last_seen DESC LIMIT 1",
-                    params![d.rule.id, d.subject, since],
-                    |r| {
-                        Ok((
-                            r.get(0)?,
-                            r.get(1)?,
-                            r.get(2)?,
-                            r.get(3)?,
-                            r.get(4)?,
-                            r.get(5)?,
-                        ))
-                    },
-                )
-                .optional()?;
-            match existing {
-                Some((id, data, count, score, first, last)) => {
-                    let mut a: AlertData = parse(&data, "alert")?;
-                    let fresh: Vec<&Evidence> = d
-                        .evidence
-                        .iter()
-                        .filter(|e| {
-                            !a.evidence
-                                .iter()
-                                .any(|x| x.reference == e.reference && x.rule_id == e.rule_id)
-                        })
-                        .collect();
-                    if fresh.is_empty() {
-                        continue;
-                    }
-                    for e in fresh {
-                        if a.evidence.len() < MAX_EVIDENCE {
-                            a.evidence.push(e.clone());
-                        } else {
-                            a.evidence_omitted += 1;
-                        }
-                    }
-                    let mut score = score.clamp(0, 100) as u8;
-                    if d.score > score {
-                        score = d.score;
-                        a.terms = d.terms.clone();
-                    }
-                    tx.execute(
-                        "UPDATE alerts SET data = ?2, count = ?3, score = ?4, severity = ?5, \
-                         first_seen = ?6, last_seen = ?7, updated_at = ?8 WHERE id = ?1",
-                        params![
-                            id,
-                            json(&a)?,
-                            count + 1,
-                            i64::from(score),
-                            detect::severity_name(detect::severity(score)),
-                            first.min(to_i64(d.time)),
-                            last.max(to_i64(d.time)),
-                            now
-                        ],
-                    )?;
-                    if !updated_alerts.contains(&id) && !new_alerts.contains(&id) {
-                        updated_alerts.push(id);
-                    }
-                }
+            let key = (d.rule.id.clone(), d.subject.clone());
+            let reuse = match open.get(&key) {
+                Some(o) => o.last >= since,
                 None => {
-                    let a = AlertData {
-                        rule: d.rule.clone(),
-                        terms: d.terms.clone(),
-                        evidence: d.evidence.iter().take(MAX_EVIDENCE).cloned().collect(),
-                        evidence_omitted: d.evidence.len().saturating_sub(MAX_EVIDENCE) as u64,
-                    };
-                    tx.execute(
-                        "INSERT INTO alerts (rule_id, subject, first_seen, last_seen, created_at, \
-                         updated_at, count, score, severity, title, data) \
-                         VALUES (?1, ?2, ?3, ?3, ?4, ?4, 1, ?5, ?6, ?7, ?8)",
-                        params![
-                            d.rule.id,
-                            d.subject,
-                            to_i64(d.time),
-                            now,
-                            i64::from(d.score),
-                            detect::severity_name(detect::severity(d.score)),
-                            d.rule.title,
-                            json(&a)?
-                        ],
-                    )?;
-                    new_alerts.push(tx.last_insert_rowid());
+                    let existing: Option<(i64, String, i64, i64, i64, i64)> = tx
+                        .query_row(
+                            "SELECT id, data, count, score, first_seen, last_seen FROM alerts \
+                             WHERE rule_id = ?1 AND subject = ?2 AND last_seen >= ?3 \
+                             ORDER BY last_seen DESC LIMIT 1",
+                            params![d.rule.id, d.subject, since],
+                            |r| {
+                                Ok((
+                                    r.get(0)?,
+                                    r.get(1)?,
+                                    r.get(2)?,
+                                    r.get(3)?,
+                                    r.get(4)?,
+                                    r.get(5)?,
+                                ))
+                            },
+                        )
+                        .optional()?;
+                    match existing {
+                        Some((id, data, count, score, first, last)) => {
+                            open.insert(
+                                key.clone(),
+                                OpenAlert {
+                                    id,
+                                    data: parse(&data, "alert")?,
+                                    count,
+                                    score: score.clamp(0, 100) as u8,
+                                    first,
+                                    last,
+                                    dirty: false,
+                                },
+                            );
+                            true
+                        }
+                        None => false,
+                    }
                 }
+            };
+            if reuse {
+                let Some(o) = open.get_mut(&key) else {
+                    continue;
+                };
+                let fresh: Vec<&Evidence> = d
+                    .evidence
+                    .iter()
+                    .filter(|e| {
+                        !o.data
+                            .evidence
+                            .iter()
+                            .any(|x| x.reference == e.reference && x.rule_id == e.rule_id)
+                    })
+                    .collect();
+                if fresh.is_empty() {
+                    continue;
+                }
+                for e in fresh {
+                    if o.data.evidence.len() < MAX_EVIDENCE {
+                        o.data.evidence.push(e.clone());
+                    } else {
+                        o.data.evidence_omitted += 1;
+                    }
+                }
+                if d.score > o.score {
+                    o.score = d.score;
+                    o.data.terms = d.terms.clone();
+                }
+                o.count += 1;
+                o.first = o.first.min(to_i64(d.time));
+                o.last = o.last.max(to_i64(d.time));
+                o.dirty = true;
+                if !updated_alerts.contains(&o.id) && !new_alerts.contains(&o.id) {
+                    updated_alerts.push(o.id);
+                }
+            } else {
+                if let Some(old) = open.remove(&key) {
+                    write_alert(&tx, &old, now)?;
+                }
+                let a = AlertData {
+                    rule: d.rule.clone(),
+                    terms: d.terms.clone(),
+                    evidence: d.evidence.iter().take(MAX_EVIDENCE).cloned().collect(),
+                    evidence_omitted: d.evidence.len().saturating_sub(MAX_EVIDENCE) as u64,
+                };
+                tx.execute(
+                    "INSERT INTO alerts (rule_id, subject, first_seen, last_seen, created_at, \
+                     updated_at, count, score, severity, title, data) \
+                     VALUES (?1, ?2, ?3, ?3, ?4, ?4, 1, ?5, ?6, ?7, ?8)",
+                    params![
+                        d.rule.id,
+                        d.subject,
+                        to_i64(d.time),
+                        now,
+                        i64::from(d.score),
+                        detect::severity_name(detect::severity(d.score)),
+                        d.rule.title,
+                        json(&a)?
+                    ],
+                )?;
+                let id = tx.last_insert_rowid();
+                new_alerts.push(id);
+                open.insert(
+                    key,
+                    OpenAlert {
+                        id,
+                        data: a,
+                        count: 1,
+                        score: d.score,
+                        first: to_i64(d.time),
+                        last: to_i64(d.time),
+                        dirty: false,
+                    },
+                );
             }
+        }
+        for o in open.values() {
+            write_alert(&tx, o, now)?;
         }
         tx.execute(
             "UPDATE detection_runs SET alerts_new = ?2, alerts_updated = ?3 WHERE id = ?1",
@@ -733,4 +771,42 @@ impl Store {
             }
         }
     }
+}
+
+/// An alert loaded or created during one detection run (see
+/// [`Store::commit_detection`]).
+struct OpenAlert {
+    id: i64,
+    data: AlertData,
+    count: i64,
+    score: u8,
+    first: i64,
+    last: i64,
+    /// Changed since it was read or inserted.
+    dirty: bool,
+}
+
+fn write_alert(
+    tx: &rusqlite::Transaction<'_>,
+    o: &OpenAlert,
+    now: i64,
+) -> Result<(), StorageError> {
+    if !o.dirty {
+        return Ok(());
+    }
+    tx.execute(
+        "UPDATE alerts SET data = ?2, count = ?3, score = ?4, severity = ?5, \
+         first_seen = ?6, last_seen = ?7, updated_at = ?8 WHERE id = ?1",
+        params![
+            o.id,
+            json(&o.data)?,
+            o.count,
+            i64::from(o.score),
+            detect::severity_name(detect::severity(o.score)),
+            o.first,
+            o.last,
+            now
+        ],
+    )?;
+    Ok(())
 }

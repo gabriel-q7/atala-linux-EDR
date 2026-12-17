@@ -53,12 +53,21 @@ pub struct Settings {
     pub proc_root: Option<PathBuf>,
 }
 
-/// Fill `resolved_path` of an exec event whose path does not name the
-/// program (`./x`, `/dev/fd/3`) or is incomplete (truncated, or unreadable
-/// by the sensor): the working directory joined with a relative path, or
-/// `/proc/<pid>/exe` otherwise. Readable only for the collector user's own
-/// processes, and only while the process lives; otherwise the event is
-/// stored as received. Nothing else is read.
+/// Complete an exec event from `/proc/<pid>` while the process lives.
+/// Readable only for the collector user's own processes; otherwise the
+/// event is stored as received. Nothing but these links and the program
+/// path's own symbolic links is read.
+///
+/// - `resolved_path`, when the path does not name the program (`./x`,
+///   `/dev/fd/3`) or is incomplete (truncated, or unreadable by the
+///   sensor): the working directory joined with a relative path, or
+///   `/proc/<pid>/exe` otherwise.
+/// - `interpreter`, when the executed file is a script: the kernel then
+///   runs its `#!` interpreter, and `/proc/<pid>/exe` names that program
+///   instead of the script. Set when `exe` differs from the program path
+///   with its symbolic links resolved (`/bin/sh` is `/usr/bin/dash`, not a
+///   script). The value from the sensor is never kept: only the collector
+///   fills it.
 pub fn resolve_exec(proc_root: &Path, e: &mut Event) {
     use atala_protocol::event::{
         EventData, MAX_PATH_BYTES, exec_path_needs_resolving, normalize_path,
@@ -68,26 +77,46 @@ pub fn resolve_exec(proc_root: &Path, e: &mut Event) {
         path,
         path_truncated,
         resolved_path,
+        interpreter,
     } = &mut e.data
     else {
         return;
     };
+    *interpreter = None;
+    let dir = proc_root.join(pid.to_string());
+    let usable = |t: &Path| -> Option<String> {
+        let t = normalize_path(t.to_str()?);
+        (t.starts_with('/') && t.len() <= MAX_PATH_BYTES && !t.contains('\0')).then_some(t)
+    };
+    let exe = std::fs::read_link(dir.join("exe")).ok();
     let incomplete = path.is_empty() || *path_truncated;
-    if resolved_path.is_some() || !(incomplete || exec_path_needs_resolving(path)) {
+    if resolved_path.is_none() && (incomplete || exec_path_needs_resolving(path)) {
+        let target = if incomplete || path.starts_with('/') {
+            exe.clone()
+        } else {
+            std::fs::read_link(dir.join("cwd"))
+                .ok()
+                .map(|cwd| cwd.join(&*path))
+        };
+        *resolved_path = target.as_deref().and_then(usable);
+    }
+    // The program path; a descriptor or unresolved path cannot be compared.
+    let program = match resolved_path {
+        Some(r) => r.clone(),
+        None if !incomplete && !exec_path_needs_resolving(path) => normalize_path(path),
+        None => return,
+    };
+    let Some(exe) = exe.as_deref().and_then(usable) else {
+        return;
+    };
+    if exe == program || exe.ends_with(" (deleted)") {
         return;
     }
-    let dir = proc_root.join(pid.to_string());
-    let target = if incomplete || path.starts_with('/') {
-        std::fs::read_link(dir.join("exe")).ok()
-    } else {
-        std::fs::read_link(dir.join("cwd"))
-            .ok()
-            .map(|cwd| cwd.join(&*path))
-    };
-    if let Some(t) = target.and_then(|t| t.to_str().map(normalize_path)) {
-        if t.starts_with('/') && t.len() <= MAX_PATH_BYTES && !t.contains('\0') {
-            *resolved_path = Some(t);
-        }
+    let canonical = std::fs::canonicalize(&program)
+        .ok()
+        .and_then(|c| usable(&c));
+    if canonical.as_deref() != Some(exe.as_str()) {
+        *interpreter = Some(exe);
     }
 }
 
@@ -629,6 +658,7 @@ mod tests {
                 path: p.into(),
                 path_truncated: false,
                 resolved_path: None,
+                interpreter: None,
             };
             e
         };
@@ -656,9 +686,60 @@ mod tests {
             gone.data,
             EventData::ProcessExec {
                 resolved_path: None,
+                interpreter: None,
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn script_execs_get_their_interpreter_from_proc() {
+        use atala_protocol::event::EventData;
+        let tmp = TempDir::new("interpreter");
+        let proc = tmp.path().join("proc");
+        let script = tmp.path().join("scan.sh");
+        std::fs::write(&script, "#!/bin/bash\n").unwrap();
+        let binary = tmp.path().join("tool");
+        std::fs::write(&binary, "").unwrap();
+        let link = tmp.path().join("tool-link");
+        std::os::unix::fs::symlink(&binary, &link).unwrap();
+        let canonical = |p: &Path| std::fs::canonicalize(p).unwrap();
+        // pid 1: runs a script (exe is the interpreter); pid 2: runs a
+        // binary through a symbolic link (exe is the link's target).
+        for (pid, exe) in [(1, PathBuf::from("/usr/bin/bash")), (2, canonical(&binary))] {
+            std::fs::create_dir_all(proc.join(pid.to_string())).unwrap();
+            std::os::unix::fs::symlink(exe, proc.join(format!("{pid}/exe"))).unwrap();
+        }
+        let interpreter = |pid: u32, path: &Path, from_sensor: Option<&str>| {
+            let mut e = event(1, "process_exec", 1);
+            e.process.pid = pid;
+            e.data = EventData::ProcessExec {
+                path: path.to_str().unwrap().into(),
+                path_truncated: false,
+                resolved_path: None,
+                interpreter: from_sensor.map(Into::into),
+            };
+            resolve_exec(&proc, &mut e);
+            match e.data {
+                EventData::ProcessExec { interpreter, .. } => interpreter,
+                _ => unreachable!(),
+            }
+        };
+        assert_eq!(
+            interpreter(1, &script, None).as_deref(),
+            Some("/usr/bin/bash")
+        );
+        assert_eq!(
+            interpreter(2, &link, None),
+            None,
+            "a symbolic link is not a script"
+        );
+        assert_eq!(interpreter(2, &canonical(&binary), None), None);
+        assert_eq!(
+            interpreter(3, &script, Some("/usr/bin/bash")),
+            None,
+            "only the collector fills it; a gone process has none"
+        );
     }
 
     pub(super) fn hello() -> Message {

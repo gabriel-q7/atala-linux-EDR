@@ -111,7 +111,8 @@ Fields are strings. Unknown field names are rejected when a rule is loaded.
 - **`event`:** `kind` (`process_exec`, `process_exit`, `net_connect`,
   `net_listen`), `session`, `pid`, `ppid`, `uid`, `gid`, `comm`, `path`,
   `name`, `dir`, `path_truncated`, `path_raw`, `path_unresolved`,
-  `path_inherited`, `parent_path`, `parent_name`,
+  `path_inherited`, `interpreter`, `interpreter_name`, `parent_path`,
+  `parent_name`,
   `integrity`, `package`, `local_addr`, `local_port`, `remote_addr`,
   `remote_port`, `local_scope`, `remote_scope`.
   - Scopes are `loopback`, `private`, `link_local`, `multicast`,
@@ -124,6 +125,12 @@ Fields are strings. Unknown field names are rejected when a rule is loaded.
     `path_unresolved = "true"` marks a relative or descriptor path that
     could not be resolved; `path_inherited = "true"` marks a non-exec event
     whose `path` is the parent's program (forked, no exec of its own).
+  - `interpreter` is set when the program is a script run directly
+    (`./x.sh`): the program the kernel runs for its `#!` line, read by the
+    collector from `/proc/<pid>/exe` (the collector user's processes only).
+    `path` and `name` stay the script's; non-exec events inherit both
+    through lineage. Match `interpreter_name` next to `name` to cover
+    scripts (as `network.shell-outbound` does).
   - `integrity` and `package` come from the latest reconciliation; `/bin`,
     `/sbin` and `/usr/sbin` paths are matched through their canonical path.
 - **`change`:** `kind` (`added`, `removed`, `modified`, `coverage_lost`,

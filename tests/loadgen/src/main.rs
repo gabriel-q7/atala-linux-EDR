@@ -95,6 +95,7 @@ fn event(seq: u64) -> Event {
             path: "/usr/bin/true".into(),
             path_truncated: false,
             resolved_path: None,
+            interpreter: None,
         }
     } else {
         EventData::ProcessExit {}

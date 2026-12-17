@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed — `network.shell-outbound` missed shell scripts
+
+- A script run directly (`./scan.sh`) is recorded under the script's path,
+  so a script that opens `/dev/tcp` itself never had `name = bash` and the
+  rule stayed silent (seen with the ART T1046 port scan, ADR 0007).
+- The collector now records the interpreter of a script exec: when
+  `/proc/<pid>/exe` differs from the program path with its symbolic links
+  resolved, it is stored as the exec event's optional `interpreter`
+  (protocol field, collector-filled; a value sent by the sensor is
+  dropped). It reads nothing but `/proc` links and the path's symbolic
+  links, and only for the collector user's own processes.
+- New rule fields `interpreter` and `interpreter_name`, carried by lineage
+  to later events of the process and its forks. `network.shell-outbound`
+  matches a shell as `name` or as `interpreter_name`.
+- The ART port scan collects `process_exec` too, so its connections carry
+  the program path.
+
+### Fixed — detection hung on a burst of matching events
+
+- With the fix above, the 65,535 connects of the ART port scan all match,
+  and `atala detect` (run by `atala reconcile`) did not finish within the
+  guest's time budget; on the host, a synthetic burst of 58,000 matching
+  connects ran for more than 10 minutes without finishing.
+- Correlation compared every new signal with every other signal and
+  cloned their keys before checking the step: quadratic for
+  `correlation.document-shell-then-network`, whose second step is
+  `network.*`. Partners are now filtered by step once per rule and
+  grouped by the `join` fields.
+- Storing detections re-read, re-parsed and rewrote the alert for every
+  detection of the same rule and subject. Alerts touched in a run are now
+  kept in memory and written once; deduplication is unchanged.
+- The same synthetic burst now takes about 6 s (debug build). New test:
+  3,500 connects from a shell script make one alert with count 3,500.
+
 ### Added — test network in the ART guest (ADR 0007)
 
 - The guest runner adds `192.0.2.10/32` (TEST-NET-1, RFC 5737) to `lo`, so

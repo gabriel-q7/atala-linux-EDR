@@ -326,8 +326,89 @@ mod tests {
                 path: path.into(),
                 path_truncated: false,
                 resolved_path: None,
+                interpreter: None,
             },
         }
+    }
+
+    #[test]
+    fn a_burst_from_a_shell_script_is_one_alert() {
+        let tmp = TempDir::new("detect-burst");
+        let mut store = Store::open(&tmp.path().join("s")).unwrap();
+        let cfg = Config::default();
+        let engine = Engine::new(
+            super::super::builtin::load(Some("/home/u")).unwrap(),
+            &cfg.detection,
+            Some("/home/u"),
+        )
+        .unwrap();
+        let session = store
+            .begin_session(&SessionStart {
+                started_at: 1,
+                sensor_version: "t",
+                peer_uid: 0,
+                peer_pid: 1,
+                sources: &[],
+                capabilities_json: "{}",
+            })
+            .unwrap();
+        let t0 = crate::time::now_unix() - 100;
+        // A script run directly: the path is the script, the collector
+        // recorded bash as its interpreter. Its subshells connect out.
+        let mut script = exec(1, 20, 1, "/home/u/scan.sh", t0);
+        if let EventData::ProcessExec { interpreter, .. } = &mut script.data {
+            *interpreter = Some("/usr/bin/bash".into());
+        }
+        let connect = |seq: u64, pid: u32| Event {
+            seq,
+            time_unix_ns: (t0 + 1) * 1_000_000_000 + seq,
+            boot_ns: seq,
+            process: Process {
+                pid,
+                tid: pid,
+                uid: 1000,
+                gid: 1000,
+                comm: "scan.sh".into(),
+                ppid: Some(20),
+                parent_source: ParentSource::Fork,
+            },
+            data: EventData::NetConnect {
+                local_addr: "192.0.2.10".parse().unwrap(),
+                local_port: 0,
+                remote_addr: "192.0.2.10".parse().unwrap(),
+                remote_port: u16::try_from(seq).unwrap(),
+            },
+        };
+        let burst = |from: u64, n: u64| -> Vec<Event> {
+            (from..from + n)
+                .map(|i| connect(i, 1000 + u32::try_from(i).unwrap()))
+                .collect()
+        };
+        let mut first = vec![script];
+        first.extend(burst(2, 3000));
+        store.insert_events(session, &first, 1 << 20).unwrap();
+        let o = run(&mut store, &engine, &cfg).unwrap();
+        assert_eq!(o.committed.new_alerts.len(), 1, "{o:#?}");
+        let a = store.get_alert(o.committed.new_alerts[0]).unwrap().unwrap();
+        assert_eq!(a.summary.rule_id, "network.shell-outbound");
+        assert_eq!(a.summary.subject, "/home/u/scan.sh");
+        assert_eq!(a.summary.count, 3000);
+        assert_eq!(
+            a.data.evidence[0]
+                .fields
+                .get("interpreter_name")
+                .map(String::as_str),
+            Some("bash")
+        );
+        // A later burst updates the stored alert: one write, every connect counted.
+        store
+            .insert_events(session, &burst(3002, 500), 1 << 20)
+            .unwrap();
+        let o = run(&mut store, &engine, &cfg).unwrap();
+        assert!(o.committed.new_alerts.is_empty());
+        assert_eq!(o.committed.updated_alerts, vec![a.summary.id]);
+        let a = store.get_alert(a.summary.id).unwrap().unwrap();
+        assert_eq!(a.summary.count, 3500);
     }
 
     #[test]

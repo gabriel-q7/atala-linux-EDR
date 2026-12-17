@@ -56,6 +56,13 @@ pub enum EventData {
         /// needed or not resolvable (process gone, another user's).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resolved_path: Option<String>,
+        /// The program the kernel runs for the executed file when that file
+        /// is a script (`#!`): `/proc/<pid>/exe` read by the collector, when
+        /// it differs from the canonical program path. Best effort: absent
+        /// when the process is gone or belongs to another user, and it names
+        /// the running program, which may already be a later exec's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        interpreter: Option<String>,
     },
     /// A thread-group leader exited. The exit code is not available in
     /// Phase 2 (needs kernel structure offsets).
@@ -145,10 +152,14 @@ impl Event {
         if let EventData::ProcessExec {
             path,
             resolved_path,
+            interpreter,
             ..
         } = &self.data
         {
-            for p in std::iter::once(path).chain(resolved_path) {
+            for p in std::iter::once(path)
+                .chain(resolved_path)
+                .chain(interpreter)
+            {
                 if p.len() > MAX_PATH_BYTES {
                     return Err(format!("path is {} bytes (max {MAX_PATH_BYTES})", p.len()));
                 }
@@ -167,13 +178,18 @@ impl Event {
                 path,
                 path_truncated,
                 resolved_path,
+                interpreter,
             } => {
-                if let Some(r) = resolved_path {
+                let shown = if let Some(r) = resolved_path {
                     format!("{path} ({r})")
                 } else if *path_truncated {
                     format!("{path}…")
                 } else {
                     path.clone()
+                };
+                match interpreter {
+                    Some(i) => format!("{shown} via {i}"),
+                    None => shown,
                 }
             }
             EventData::ProcessExit {} => String::new(),
@@ -238,6 +254,7 @@ mod tests {
                 path: "/usr/bin/true".into(),
                 path_truncated: false,
                 resolved_path: None,
+                interpreter: None,
             },
         }
     }
@@ -262,6 +279,7 @@ mod tests {
             path: "a".repeat(MAX_PATH_BYTES + 1),
             path_truncated: false,
             resolved_path: None,
+            interpreter: None,
         };
         assert!(e.validate().is_err());
         let mut e = exec_event();
